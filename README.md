@@ -69,6 +69,39 @@ Prefer to build it yourself? See [Getting started](#-getting-started).
 
 ---
 
+## 🗑️ Uninstall
+
+### 🪟 Windows
+
+Uninstall from **Settings → Apps → Installed apps** (select *Leaflet*), or run
+the MSI / `-setup.exe` uninstaller. To also remove saved settings, delete
+`%APPDATA%\com.vanguardarts.leaflet`.
+
+### 🍎 macOS
+
+Drag **Leaflet** out of **Applications** to the Trash. To also remove its
+data, delete `~/Library/Application Support/com.vanguardarts.leaflet`.
+
+### 🐧 Linux
+
+| Package | Uninstall |
+| --- | --- |
+| AppImage | delete the `.AppImage` file (self-contained — nothing is installed) |
+| Debian / Ubuntu / Mint (`.deb`) | `sudo apt remove leaflet` |
+| Fedora / RHEL / openSUSE (`.rpm`) | `sudo dnf remove leaflet` |
+
+Saved settings live under `~/.local/share/com.vanguardarts.leaflet` and are
+**not** removed by `apt`/`dnf`; delete that folder to clear them:
+
+```bash
+rm -rf ~/.local/share/com.vanguardarts.leaflet
+```
+
+> Leaflet never deletes your bookmarks file on uninstall. Your links live in
+> the Netscape HTML file *you* chose, so uninstalling the app leaves them
+> untouched.
+
+
 ## ✨ Features
 
 - **Clean first run + guided tour** — Leaflet opens to an *empty* library (your
