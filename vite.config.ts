@@ -1,3 +1,4 @@
+/// <reference types="vitest" />
 import { defineConfig } from "vite";
 
 // Tauri-friendly Vite config.
@@ -12,5 +13,9 @@ export default defineConfig({
   },
   build: {
     target: "es2021",
+  },
+  test: {
+    environment: "jsdom",
+    include: ["tests/**/*.test.ts"],
   },
 });

@@ -4,6 +4,59 @@ All notable changes to Leaflet are documented here. This project follows
 [Semantic Versioning](https://semver.org) and the spirit of
 [Keep a Changelog](https://keepachangelog.com).
 
+## [0.4.0] - 2026-12-13
+
+A ground-up rework into a full-featured, Raindrop-style bookmark manager.
+
+### Added
+- **Three-pane workspace**: a sidebar with smart views, nested collections and
+  tags; a main list; and a details panel.
+- **Smart views**: All bookmarks, Unsorted, Favorites, Recently added, Untagged,
+  Duplicates, Broken links, Trash.
+- **Tags** (autocomplete; rename/merge/delete library-wide), **notes**,
+  **favorites**, and **collection colors & descriptions**.
+- **Four layouts** (List, Cards, Headlines, Moodboard), **seven sort orders**, and
+  an "include nested collections" toggle.
+- **Search operators**: `#tag`, `site:`, `type:`, `is:`, `in:`, `after:`,
+  `before:`, quoted phrases and `-negation`, with highlighted matches.
+- **Command palette** (Ctrl+K) and many new keyboard shortcuts (J/K, F, T, M, E,
+  1–4, Ctrl+Shift+Z…).
+- **Multi-select and bulk actions**: move, tag, favorite, open, copy, refresh,
+  check, delete.
+- **Drag & drop** of bookmarks onto collections, tags, Favorites, Unsorted and
+  Trash; manual reordering in lists; drag-in of links and files from outside.
+- **Quick save**: paste a URL anywhere, or use the Add dialog. It fetches the
+  title, description, cover and favicon, and warns when a link is already saved.
+- **Native page-metadata fetching** and a concurrent **broken-link checker** in
+  the Rust backend.
+- **Duplicate detection** (URL normalization strips `www`, tracking parameters,
+  fragments and trailing slashes) and **one-click merge**.
+- **Trash** with restore-to-origin and auto-purge after N days.
+- **Redo**, labelled undo/redo, and toasts with an "Undo" action.
+- **Crash-safe storage** in the app-data folder (atomic writes) with **daily
+  backups** (14 kept) that can be restored from Settings.
+- **Import**: Raindrop/Pocket/Pinboard HTML (tags, notes, covers, favorites),
+  Pinboard JSON, CSV, Leaflet JSON, and plain URL lists. Imports go into a new
+  collection instead of replacing the library.
+- **Export**: Netscape HTML (with tags/notes), lossless JSON, Raindrop-compatible
+  CSV, and Markdown, for the whole library or a single collection.
+- **Linked file sync**: optionally keep a `bookmarks.html` updated after every
+  change.
+- **Settings** dialog (appearance, privacy/network, library, backups) and an
+  overview panel with library stats, top sites and popular tags.
+- **Test suite**: Vitest for the frontend (parser, formats, search, views, store,
+  metadata) and Rust unit tests; both run in CI.
+
+### Changed
+- The library is now stored as JSON in the app-data folder rather than
+  `localStorage`, which lifts the ~5 MB limit. Existing autosaved libraries are
+  migrated automatically on first launch.
+- The Netscape parser now reads `TAGS`, `<DD>` notes, `LAST_VISIT`,
+  `DATA-COVER`, `DATA-IMPORTANT` and ms/µs timestamps, and the serializer writes
+  them back.
+- The tutorial has been rewritten for the new interface, and the sample
+  bookmarks now include tags, notes and favorites.
+
 ## [0.3.2] - 2026-11-21
 
 ### Changed

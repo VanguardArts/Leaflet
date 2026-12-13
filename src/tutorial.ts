@@ -12,7 +12,7 @@ import {
   ICON_LINK,
   ICON_CHEVRON,
   ICON_DRAG,
-} from "./render";
+} from "./icons";
 
 const ONBOARDED_KEY = "leaflet.onboarded";
 
@@ -96,49 +96,54 @@ const STEPS: Step[] = [
   },
   {
     icon: ICON_ORG,
-    title: "Meet your tree",
+    title: "Collections, views &amp; tags",
     html: `
-      <p>Bookmarks live in folders. <strong>Click</strong> to select, click a
-      folder's chevron to expand it, and <strong>double-click</strong> a
-      bookmark to open it.</p>
+      <p>The sidebar holds <strong>smart views</strong> (All, Favorites,
+      Recently added, Duplicates, Broken links, Trash…), your nested
+      <strong>collections</strong>, and every <strong>#tag</strong> you use.</p>
       <div class="demo-tree" aria-hidden="true"></div>
     `,
   },
   {
     icon: ICON_DRAG,
-    title: "Add &amp; arrange",
+    title: "Save &amp; organize",
     html: `
       <ul class="tips">
-        <li><strong>＋ Folder</strong> / <strong>＋ Bookmark</strong> create items
-          (inside the selected folder).</li>
-        <li><strong>Drag any row</strong> to reorder — drop onto a folder to
-          nest inside it.</li>
-        <li><strong>⤢ / ⊟</strong> expand or collapse everything at once.</li>
+        <li><strong>＋ Add</strong> (<kbd>Ctrl</kbd>+<kbd>N</kbd>) saves a link —
+          Leaflet fetches its title, description and preview image.</li>
+        <li>Or just <strong>paste</strong> a URL anywhere, or drag one in from
+          your browser.</li>
+        <li><strong>Drag</strong> bookmarks onto a collection, a tag, Favorites
+          or Trash. <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to select many.</li>
       </ul>
     `,
   },
   {
     icon: ICON_PENCIL,
-    title: "Edit &amp; undo",
+    title: "Notes, tags &amp; undo",
     html: `
       <ul class="tips">
-        <li>Select anything to edit its <strong>title &amp; URL</strong> in the
-          Inspector.</li>
-        <li><kbd>F2</kbd> renames, <kbd>Del</kbd> deletes.</li>
-        <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes — Leaflet remembers your last
-          100 steps and autosaves as you go.</li>
+        <li>Select a bookmark to edit its title, URL, <strong>note</strong>,
+          <strong>tags</strong> and collection in the details panel.</li>
+        <li><kbd>F</kbd> favorites, <kbd>T</kbd> tags, <kbd>M</kbd> moves,
+          <kbd>Del</kbd> sends to the trash.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
+          undo and redo. Everything autosaves, with daily backups.</li>
       </ul>
     `,
   },
   {
     icon: ICON_SEARCH,
-    title: "Find fast, make it yours",
+    title: "Find anything",
     html: `
       <ul class="tips">
-        <li><kbd>Ctrl</kbd>+<kbd>F</kbd> searches titles and URLs live.</li>
-        <li>Toggle <strong>light / dark</strong> with the ☾ button.</li>
-        <li>Pick an <strong>accent color</strong> from the ● swatch — the whole
-          app follows.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>F</kbd> searches titles, URLs, notes and tags.
+          Try <code>#tag</code>, <code>site:github.com</code>,
+          <code>type:video</code> or <code>is:favorite</code>.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>K</kbd> opens the command palette — jump to any
+          collection, tag, bookmark or action.</li>
+        <li>Switch between <strong>list, cards, headlines and moodboard</strong>
+          with <kbd>1</kbd>–<kbd>4</kbd>.</li>
       </ul>
     `,
   },
@@ -147,10 +152,11 @@ const STEPS: Step[] = [
     title: "Bring your bookmarks",
     html: `
       <ul class="tips">
-        <li><kbd>Ctrl</kbd>+<kbd>O</kbd> imports a browser
-          <strong>bookmarks.html</strong> file.</li>
-        <li><kbd>Ctrl</kbd>+<kbd>S</kbd> saves back to the same universal
-          format, ready for any browser.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>I</kbd> imports browser HTML, Raindrop, Pocket,
+          Pinboard, CSV or plain URL lists — tags and notes included.</li>
+        <li><kbd>Ctrl</kbd>+<kbd>E</kbd> exports HTML, JSON, CSV or Markdown.
+          Link a <strong>bookmarks.html</strong> (<kbd>Ctrl</kbd>+<kbd>O</kbd>) to
+          keep it in sync automatically.</li>
       </ul>
     `,
     choice: true,

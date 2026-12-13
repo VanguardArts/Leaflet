@@ -18,8 +18,8 @@
 
 **Leaflet** is a desktop bookmark manager in the spirit of Raindrop — but native,
 private, and fully open source. Your bookmarks live in a single human-readable
-[Netscape bookmarks file](#file-format) that you can inspect, edit by hand, back up,
-or sync with any browser.
+library that is saved locally, backed up daily, and round-trips to the
+[Netscape bookmarks file](#-file-format--storage) format that every browser speaks.
 
 The name is deliberate: a *leaflet* is both a small leaf and a small printed
 publication — and it lends itself to a tree. Everything you save is a little
@@ -104,57 +104,98 @@ rm -rf ~/.local/share/com.vanguardarts.leaflet
 
 ## ✨ Features
 
-- **Clean first run + guided tour** — Leaflet opens to an *empty* library (your
-  links, nothing else — no seed or dummy data). A short, skippable tutorial
-  teaches the essentials and can optionally load a few sample bookmarks to
-  practice with.
-- **Three-zone UI** — a collapsible, draggable tree on the left, a live
-  inspector on the right, and a search-and-actions toolbar on top.
-- **Drag & drop** — press and drag **anywhere on a row** (or use the grip
-  handle) to reorder and nest folders and bookmarks, with visual drop
-  indicators (before / inside / after).
-- **Instant search** — filter the whole tree, auto-expanding matching folders
-  and highlighting hits.
-- **Full editing** — add, rename, delete, and re-URL bookmarks and folders;
-  inline rename with <kbd>F2</kbd> or a double-click.
-- **Netscape HTML import/export** — round-trips the standard bookmark format
-  shared by Firefox, Chrome, and most other browsers. Verified lossless on a
-  library of thousands of bookmarks.
-- **Native file dialogs** — open and save bookmark files through the OS picker
-  (Tauri build), with a browser fallback for local development.
-- **Auto-save + undo** — never lose a change, and step back through history
-  (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd>).
-- **Dark & light themes + 7 accent palettes** — Leaf (green), Ocean, Berry,
-  Ember, Rose, Cyan, and Slate — with matching tinted surfaces and
-  color-aware link colors, easy on the eyes in both modes.
-- **Keyboard shortcuts** — search, save, open, undo, rename, delete, open-link.
+**Organize**
+- **Nested collections** with colors and descriptions, in a collapsible sidebar
+  tree. Drag to reorder or nest them.
+- **Tags** on every bookmark, with autocomplete, a sidebar tag list, and
+  rename / merge / delete across the whole library.
+- **Notes & favorites**: attach a note to any link and star the important ones.
+- **Smart views**: All bookmarks, Unsorted, Favorites, Recently added,
+  Untagged, Duplicates, Broken links, and Trash.
+- **Bulk editing**: <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click or
+  <kbd>Shift</kbd>+<kbd>↑↓</kbd> to select many, then move, tag, favorite,
+  open, copy, re-check or delete them at once.
+- **Drag & drop everywhere**: drop bookmarks on a collection, a tag (adds it),
+  Favorites, Unsorted or Trash; reorder them in manual sort; drag links or files
+  in from your browser or file manager.
+
+**See**
+- **Four layouts**: List, Cards (with cover images), Headlines (dense) and
+  Moodboard (masonry), with seven sort orders and an optional "include nested
+  collections" mode.
+- **Rich previews**: the desktop app fetches each page's title, description,
+  preview image and favicon directly from the site, with no third-party
+  services. You can turn this off for a fully offline UI.
+- **Details panel**: edit the title, URL, note, tags and collection inline, and
+  see the type, dates, last-opened time and link-check status. With nothing
+  selected, it shows library stats, top sites and popular tags.
+
+**Find**
+- **Search with operators**: `#tag`, `site:`, `type:video|article|image|document|audio`,
+  `is:favorite|broken|untagged|duplicate|noted|unvisited`, `in:collection`,
+  `after:` / `before:` dates, `"exact phrases"` and `-negation`. Search covers
+  titles, URLs, notes, descriptions and tags, and highlights the hits.
+- **Command palette** (<kbd>Ctrl</kbd>+<kbd>K</kbd>): jump to any collection,
+  tag, bookmark or action.
+
+**Maintain**
+- **Duplicate finder** with one-click merge. It keeps the oldest copy and folds
+  in the other copies' tags, notes and favorite flag.
+- **Broken-link checker**: concurrent, native, and polite (HEAD first, then GET).
+- **Trash** that restores items to their original collection and empties itself
+  after a configurable number of days.
+- **Undo / redo** for every change (100 steps), **automatic saving** to the
+  app-data folder, and **daily rotating backups** (last 14 days, restorable from
+  Settings).
+
+**Import / export**
+- **Import** browser HTML (Chrome, Firefox, Safari, Edge…), **Raindrop.io**,
+  **Pocket** and **Pinboard** exports (HTML or JSON), **CSV**, Leaflet JSON
+  backups, or any text containing URLs. Tags, notes, covers and favorites come
+  along. Imports land in a new collection, so nothing is overwritten.
+- **Export** the whole library or a single collection to Netscape HTML, lossless
+  Leaflet JSON, Raindrop-compatible CSV, or Markdown.
+- **Linked file sync**: open a `bookmarks.html` and Leaflet updates it after
+  every change, so it stays a plain file you own.
+
+**Feel**
+- Dark & light themes, 7 accent palettes, a guided first-run tour, and
+  keyboard shortcuts for nearly everything.
 
 ### Keyboard shortcuts
 
 | Action | Shortcut |
 | --- | --- |
-| Search | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>F</kbd> |
-| Save / Export | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>S</kbd> |
-| Open / Import | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>O</kbd> |
-| Undo | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd> |
-| Rename | <kbd>F2</kbd> |
-| Delete | <kbd>Delete</kbd> |
-| Open link | <kbd>Enter</kbd> (bookmark selected) |
+| Command palette | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd> |
+| Search | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>F</kbd> or <kbd>/</kbd> |
+| Add bookmark / new collection | <kbd>Ctrl</kbd> + <kbd>N</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> |
+| Save links from the clipboard | <kbd>Ctrl</kbd> + <kbd>V</kbd> (outside a text field) |
+| Move through bookmarks | <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>J</kbd> <kbd>K</kbd> (add <kbd>Shift</kbd> to extend) |
+| Open selected | <kbd>Enter</kbd> (or double-click / middle-click) |
+| Edit title · favorite · tag · move | <kbd>E</kbd> · <kbd>F</kbd> · <kbd>T</kbd> · <kbd>M</kbd> |
+| Move to trash | <kbd>Delete</kbd> |
+| Select all | <kbd>Ctrl</kbd> + <kbd>A</kbd> |
+| Undo / redo | <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> |
+| Layouts | <kbd>1</kbd> list · <kbd>2</kbd> cards · <kbd>3</kbd> headlines · <kbd>4</kbd> moodboard |
+| Import · export · settings | <kbd>Ctrl</kbd> + <kbd>I</kbd> · <kbd>Ctrl</kbd> + <kbd>E</kbd> · <kbd>Ctrl</kbd> + <kbd>,</kbd> |
+| Save / open & link a bookmarks file | <kbd>Ctrl</kbd> + <kbd>S</kbd> / <kbd>Ctrl</kbd> + <kbd>O</kbd> |
+| All shortcuts | <kbd>?</kbd> |
 
 ---
 
-## 🖱 Using the tree
+## 🖱 Using Leaflet
 
-- **Select** — click a row; its details open in the inspector on the right.
-- **Open a bookmark** — double-click it, or select it and press <kbd>Enter</kbd>.
-- **Expand / collapse a folder** — click the chevron, or double-click the folder.
-- **Reorder / nest** — press and hold on a row and drag it (or use the 6-dot
-  grip on the right). A line shows where it will land: **above**, **below**, or
-  **inside** a folder.
-- **Rename** — select a row and press <kbd>F2</kbd> (or double-click it), then
-  type the new name and press <kbd>Enter</kbd>.
-- **Undo** — <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Z</kbd> steps back through your
-  changes (up to 100 steps).
+- **Browse**: pick a smart view, collection or tag in the sidebar. The main pane
+  lists its bookmarks, and the details panel on the right edits the selection.
+- **Save a link**: click **＋ Add**, press <kbd>Ctrl</kbd>+<kbd>N</kbd>, paste a
+  URL anywhere, or drag a link in from your browser.
+- **Organize**: drag bookmarks onto a collection (or a tag, Favorites or Trash).
+  Drag collections in the sidebar to reorder or nest them. Right-click anything
+  for more options.
+- **Select many**: <kbd>Ctrl</kbd>-click, <kbd>Shift</kbd>-click, or tick the
+  checkbox that appears on hover. A bulk-action bar appears above the list.
+- **Open**: double-click, middle-click, or press <kbd>Enter</kbd>.
+- **Undo**: every change can be undone, and redone.
 
 ---
 
@@ -205,7 +246,16 @@ npm run dev
 ```
 
 This opens the app at `http://localhost:1420` in your browser, where import works
-via a file picker and export via download.
+via a file picker and export via download. Page previews, link checking and
+backups need the native desktop app (they run in the Rust backend).
+
+### Run the tests
+
+```bash
+npm run check                                   # type-check + frontend tests
+cargo test --manifest-path src-tauri/Cargo.toml # backend tests
+cargo test --manifest-path src-tauri/Cargo.toml -- --ignored  # live-network smoke test
+```
 
 ### Run the native desktop app
 
@@ -230,14 +280,24 @@ Installers/bundles for your platform are written to `src-tauri/target/release/bu
 - **TypeScript** (strict) + **Vite** — frontend tooling
 - **Hand-built CSS design system** — no UI framework; a small, auditable,
   dependency-light codebase
-- **No telemetry, no network calls, no accounts.** Your data never leaves your
-  machine.
+- **No telemetry, no accounts, no cloud.** Your library never leaves your
+  machine. The only network requests go to the sites you bookmark (page
+  previews, favicons and link checks), and you can switch them off in Settings.
+- **Rust backend** (`reqwest` + rustls) for metadata fetching, link checking
+  and crash-safe storage
+- **Vitest** for the parser, formats, search, views and store
 
 ---
 
-## 📁 File format
+## 📁 File format & storage
 
-Leaflet reads and writes the **Netscape Bookmark File** format:
+Your library is saved automatically as JSON in the app-data folder
+(`library.json`, plus `backups/library-YYYY-MM-DD.json` for the last 14 days).
+Use **Export** for a portable copy at any time.
+
+Leaflet also reads and writes the **Netscape Bookmark File** format used by
+every browser. It writes the common extensions understood by Raindrop.io,
+Pinboard and Firefox, so tags, notes and favorites survive a round trip:
 
 ```html
 <!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -246,23 +306,22 @@ Leaflet reads and writes the **Netscape Bookmark File** format:
 <DL><p>
     <DT><H3 ADD_DATE="…" LAST_MODIFIED="…">My Folder</H3>
     <DL><p>
-        <DT><A HREF="https://example.com" ADD_DATE="…">Example</A>
+        <DT><A HREF="https://example.com" ADD_DATE="…" TAGS="docs,web" DATA-IMPORTANT="true" DATA-COVER="https://…">Example</A>
+        <DD>A note about this link
     </DL><p>
 </DL><p>
 ```
 
-This is the same format your browser already uses, so you can import Leaflet's
-output anywhere — and vice versa. Because it is plain text, you can also **edit
-it by hand** if that's your thing.
+Link a file with **Import → Open & link** (<kbd>Ctrl</kbd>+<kbd>O</kbd>) and
+Leaflet writes every change back to it: a plain-text file you can inspect,
+version, sync, or edit by hand.
 
 ---
 
 ## 🗺 Roadmap
 
-- **v0.1** (current): tree editor, search, drag-and-drop, import/export, undo,
-  themes, keyboard shortcuts.
-- **v0.2** (planned): tags & labels, duplicate detection, favicon fetching,
-  direct import from a running browser's bookmark store.
+See [ROADMAP.md](ROADMAP.md) for what's next: browser extension, sync,
+permanent page copies, highlights, sharing and more.
 
 ---
 

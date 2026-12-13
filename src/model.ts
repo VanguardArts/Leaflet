@@ -1,10 +1,13 @@
 // Leaflet — core data model and pure tree helpers.
-// A bookmark collection is a forest of folders and bookmarks (the root is an
-// array of nodes). Bookmarks have a URL; folders have children. Both share a
-// stable string id so the UI can reference nodes independently of their
-// position in the tree.
+// A bookmark collection is a forest of folders ("collections") and bookmarks
+// (the root is an array of nodes). Bookmarks have a URL; folders have
+// children. Both share a stable string id so the UI can reference nodes
+// independently of their position in the tree.
 
 export type NodeType = "bookmark" | "folder";
+
+/** Content type, detected from the URL (Raindrop-style filters). */
+export type ContentKind = "link" | "article" | "video" | "image" | "document" | "audio";
 
 export interface Node {
   id: string;
@@ -14,12 +17,45 @@ export interface Node {
   url: string;
   /** Netscape ADD_DATE, in seconds since epoch. Optional. */
   addDate?: number;
-  /** Netscape LAST_MODIFIED, seconds since epoch. Optional (folders only). */
+  /** LAST_MODIFIED, seconds since epoch. Optional. */
   lastModified?: number;
-  /** Optional favicon data URI (v0.2 — reserved). */
+  /** LAST_VISIT, seconds since epoch — set when opened from Leaflet. */
+  lastVisit?: number;
+  /** Favicon: a data URI or an http(s) URL. */
   icon?: string;
+  /** Lowercase-insensitive, de-duplicated list of tags. Bookmarks only. */
+  tags?: string[];
+  /** Free-form user note / description (Netscape <DD>). */
+  note?: string;
+  /** Page description fetched from the site's metadata. */
+  excerpt?: string;
+  /** Cover / preview image URL (og:image). */
+  cover?: string;
+  /** Starred / "important". */
+  favorite?: boolean;
+  /** Result of the last link check: true when the link appeared dead. */
+  broken?: boolean;
+  /** When the link was last checked, seconds since epoch. */
+  checkedAt?: number;
+  /** Folder accent color (hex) — collections only. */
+  color?: string;
   /** Children. Empty array for bookmarks. */
   children: Node[];
+}
+
+/** A deleted node waiting in the trash, with enough info to restore it. */
+export interface TrashEntry {
+  node: Node;
+  /** Folder it lived in (null = root). */
+  parentId: string | null;
+  /** Seconds since epoch. */
+  deletedAt: number;
+}
+
+/** Everything Leaflet persists. */
+export interface Library {
+  forest: Node[];
+  trash: TrashEntry[];
 }
 
 let idCounter = 0;
@@ -32,21 +68,34 @@ export function makeId(): string {
   return `n_${t}_${idCounter.toString(36)}_${rand}`;
 }
 
+export const nowSeconds = (): number => Math.floor(Date.now() / 1000);
+
 export function makeFolder(title: string): Node {
-  return { id: makeId(), type: "folder", title, url: "", children: [] };
+  return { id: makeId(), type: "folder", title, url: "", addDate: nowSeconds(), children: [] };
 }
 
 export function makeBookmark(title: string, url: string): Node {
-  return { id: makeId(), type: "bookmark", title, url, children: [] };
+  return { id: makeId(), type: "bookmark", title, url, addDate: nowSeconds(), children: [] };
 }
 
 export function isFolder(node: Node): boolean {
   return node.type === "folder";
 }
 
+function cloneNode(n: Node): Node {
+  return { ...n, tags: n.tags ? [...n.tags] : undefined, children: cloneForest(n.children) };
+}
+
 /** Deep clone a forest (used by the undo history). */
 export function cloneForest(nodes: Node[]): Node[] {
-  return nodes.map((n) => ({ ...n, children: cloneForest(n.children) }));
+  return nodes.map(cloneNode);
+}
+
+export function cloneLibrary(lib: Library): Library {
+  return {
+    forest: cloneForest(lib.forest),
+    trash: lib.trash.map((t) => ({ ...t, node: cloneNode(t.node) })),
+  };
 }
 
 /** Count nodes recursively. */
@@ -68,21 +117,23 @@ export function countNodes(nodes: Node[]): { folders: number; bookmarks: number 
 
 export interface FindResult {
   node: Node;
-  /** The array that directly contains `node` (null if it is in the root). */
-  parent: Node[] | null;
+  /** The array that directly contains `node`. */
+  parent: Node[];
   /** Index of `node` within `parent`. */
   index: number;
+  /** The folder that contains `node` (null if it is in the root). */
+  parentNode: Node | null;
 }
 
 /** Find a node by id, returning its node, parent array, and index. */
-export function findById(nodes: Node[], id: string): FindResult | null {
+export function findById(nodes: Node[], id: string, parentNode: Node | null = null): FindResult | null {
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     if (node.id === id) {
-      return { node, parent: nodes, index: i };
+      return { node, parent: nodes, index: i, parentNode };
     }
     if (node.type === "folder") {
-      const found = findById(node.children, id);
+      const found = findById(node.children, id, node);
       if (found) return found;
     }
   }
@@ -111,4 +162,57 @@ export function containsNode(ancestor: Node, maybeDescendantId: string): boolean
     if (child.type === "folder" && containsNode(child, maybeDescendantId)) return true;
   }
   return false;
+}
+
+/** Visit every node depth-first. `path` is the chain of ancestor folders. */
+export function walk(nodes: Node[], visit: (node: Node, path: Node[]) => void, path: Node[] = []): void {
+  for (const n of nodes) {
+    visit(n, path);
+    if (n.type === "folder") walk(n.children, visit, [...path, n]);
+  }
+}
+
+/** All bookmarks beneath `nodes`, with their containing folder path. */
+export function allBookmarks(nodes: Node[]): { node: Node; path: Node[] }[] {
+  const out: { node: Node; path: Node[] }[] = [];
+  walk(nodes, (node, path) => {
+    if (node.type === "bookmark") out.push({ node, path });
+  });
+  return out;
+}
+
+/** Ancestor folder chain of a node id (root first), or null if not found. */
+export function pathTo(nodes: Node[], id: string): Node[] | null {
+  for (const n of nodes) {
+    if (n.id === id) return [];
+    if (n.type === "folder") {
+      const sub = pathTo(n.children, id);
+      if (sub) return [n, ...sub];
+    }
+  }
+  return null;
+}
+
+/** Normalize a tag: trimmed, internal whitespace collapsed, no leading '#'. */
+export function normalizeTag(tag: string): string {
+  return tag.trim().replace(/^#+/, "").replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Parse a comma-separated tag string into a clean, de-duplicated list. */
+export function parseTags(input: string): string[] {
+  const out: string[] = [];
+  for (const raw of input.split(",")) {
+    const t = normalizeTag(raw);
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+/** Tag → number of bookmarks carrying it, sorted by name. */
+export function tagCounts(nodes: Node[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  walk(nodes, (n) => {
+    for (const t of n.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+  });
+  return new Map([...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])));
 }
