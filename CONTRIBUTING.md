@@ -54,22 +54,38 @@ Bundles are written to `src-tauri/target/release/bundle/`.
 
 ```
 src/
-  model.ts    — tree data types + helpers (immutable-friendly)
-  parser.ts   — Netscape bookmarks-file parse/serialize (round-trips losslessly)
-  render.ts   — "dumb" DOM builder for the tree (no event handling here)
-  main.ts     — app controller: state, undo, events, import/export, themes
-  styles.css  — the whole design system (no UI framework)
-src-tauri/
-  src/lib.rs  — registers the Tauri plugins (dialog, fs, opener)
+  model.ts     — data types (Node, Library, TrashEntry) + pure tree helpers
+  parser.ts    — Netscape bookmarks-file parse/serialize (Raindrop/Pinboard extensions)
+  formats.ts   — JSON / CSV / Markdown / URL-list import & export, format sniffing
+  urls.ts      — URL normalization (duplicates), domains, content-type detection
+  search.ts    — search query language (parse + match)
+  views.ts     — smart views, collection contents, filtering & sorting (pure)
+  store.ts     — app state, undoable mutations, persistence
+  backend.ts   — Tauri command bridge (storage, metadata, link checks) + fallbacks
+  actions.ts   — user-level actions (open, enrich, check links, files)
+  dialogs.ts   — add / move / export / settings / command palette / help dialogs
+  ui.ts        — tiny DOM helpers: h(), toasts, modals, menus
+  icons.ts     — inline SVG icons
+  main.ts      — controller: shell, sidebar, item views, inspector, DnD, keyboard
+  tutorial.ts  — first-run tour
+  styles.css   — the whole design system (no UI framework)
+src-tauri/src/
+  lib.rs       — registers plugins + commands
+  net.rs       — fetch_page, check_links (reqwest + rustls)
+  storage.rs   — load/save library.json atomically, daily backups
+tests/         — Vitest suites (run with `npm test`)
 ```
-
 ## Style and conventions
 
-- **TypeScript is strict.** `npm run build` (which runs `tsc`) must pass.
+- **TypeScript is strict.** `npm run check` (type-check + tests) and
+  `cargo test --manifest-path src-tauri/Cargo.toml` must pass.
 - **No UI framework** by design — keep the frontend small and auditable.
 - Keep diffs focused; one change per pull request where possible.
-- Rendering stays "dumb" (build DOM, emit `data-*`), event handling stays in the
-  controller (delegated listeners). Please keep that separation.
+- All library changes go through `mutate()` in `store.ts` so they are undoable
+  and persisted. Keep `views.ts`, `search.ts`, `formats.ts` and `parser.ts` pure
+  and covered by tests.
+- Rendering emits `data-*` attributes; event handling uses delegated listeners
+  in the controller.
 - Match the existing formatting (see `.editorconfig`).
 
 ## Pull requests

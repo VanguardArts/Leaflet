@@ -1,95 +1,118 @@
 // Leaflet — application controller.
-// Orchestrates state, persistence, and UI events. Rendering primitives live in
-// render.ts; the Netscape codec lives in parser.ts; the tree model in model.ts.
+//
+// Layout (Raindrop-style):
+//   ┌ toolbar: brand · search · add · import/export · undo/redo · tools · prefs ┐
+//   │ sidebar           │ main pane                         │ inspector         │
+//   │  smart views      │  header (title, sort, layout)     │  cover, title,    │
+//   │  collections tree │  bulk bar                         │  URL, note, tags, │
+//   │  tags             │  items (list/cards/headlines/…)   │  collection, …    │
+//   └ status bar ─────────────────────────────────────────────────────────────┘
+//
+// State and mutations live in store.ts; formats in parser.ts/formats.ts;
+// native calls in backend.ts; dialogs in dialogs.ts; actions in actions.ts.
 
-import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Node } from "./model";
+import { allBookmarks, countNodes, findById, isFolder, parseTags, pathTo, tagCounts } from "./model";
 import {
-  cloneForest,
-  containsNode,
-  countNodes,
-  findById,
-  isFolder,
-  makeBookmark,
-  makeFolder,
-  removeNode,
-} from "./model";
-import { parseNetscape, serializeNetscape } from "./parser";
-import { buildTree, ICON_LEAF, type ViewState } from "./render";
+  addFolder,
+  addTagsTo,
+  canRedo,
+  canUndo,
+  currentFolderId,
+  deleteForever,
+  deleteTag,
+  emptyTrash,
+  getNode,
+  importForest,
+  isInTrash,
+  loadLibrary,
+  mergeDuplicates,
+  moveInto,
+  moveRelative,
+  notify,
+  persistNow,
+  redo,
+  redoLabel,
+  removeTagFrom,
+  renameTag,
+  restoreFromTrash,
+  saveUiPrefs,
+  setFavorite,
+  setFileSyncHook,
+  setQuery,
+  sortFolder,
+  state,
+  subscribe,
+  undo,
+  undoLabel,
+  updateNode,
+  type DropPosition,
+  type Layout,
+} from "./store";
 import {
-  markOnboardingSeen,
-  shouldShowOnboarding,
-  showTutorial,
-  type TutorialHooks,
-} from "./tutorial";
+  checkLinksFor,
+  copyLinks,
+  copyText,
+  enrich,
+  idsMissingMetadata,
+  importFromFile,
+  importText,
+  openAndLinkFile,
+  openBookmarks,
+  openLink,
+  quickAddUrls,
+  refreshMetadata,
+  saveToLinkedFile,
+  syncLinkedFile,
+  trashWithUndo,
+} from "./actions";
+import {
+  addBookmarkDialog,
+  commandPalette,
+  exportDialog,
+  folderSelect,
+  moveDialog,
+  SEARCH_HELP,
+  settingsDialog,
+  shortcutsDialog,
+  type Command,
+} from "./dialogs";
+import {
+  computeItems,
+  deepCount,
+  SMART_VIEWS,
+  smartCounts,
+  SORT_LABELS,
+  viewKey,
+  viewTitle,
+  type Item,
+  type SmartView,
+  type SortMode,
+  type View,
+} from "./views";
+import { highlightTerms } from "./search";
+import { detectKind, domainOf, faviconUrl, isWebUrl } from "./urls";
+import { isTauri } from "./backend";
+import * as I from "./icons";
+import { confirmDialog, esc, formatDate, formatDateTime, h, highlight, promptDialog, relativeTime, showMenu, showMenuAt, toast, type MenuEntry } from "./ui";
+import { markOnboardingSeen, shouldShowOnboarding, showTutorial, type TutorialHooks } from "./tutorial";
 import defaultBookmarksHtml from "./assets/default-bookmarks.html?raw";
+import { parseNetscape } from "./parser";
 import "./styles.css";
 
-const STORAGE_KEY = "leaflet.bookmarks.html";
-const THEME_KEY = "leaflet.theme";
-const UNDO_LIMIT = 100;
 const DOUBLE_CLICK_MS = 300;
 const DRAG_THRESHOLD = 5;
+const PAGE_SIZE = 150;
+
+// ---------------------------------------------------------------------------
+// Theme & accent
+// ---------------------------------------------------------------------------
 
 type Theme = "light" | "dark";
-type DropPosition = "before" | "inside" | "after";
+const THEME_KEY = "leaflet.theme";
+const ACCENT_KEY = "leaflet.accent";
 
-// ---------------------------------------------------------------------------
-// State
-// ---------------------------------------------------------------------------
-
-let forest: Node[] = [];
-let expanded = new Set<string>();
-let selectedId: string | null = null;
-let query = "";
-let matches = new Set<string>();
-let theme: Theme = loadTheme();
-let undoStack: Node[][] = [];
-let dirty = false;
-let currentFile: string | null = null;
-let draggedId: string | null = null;
-let dropIndicatorEl: HTMLElement | null = null;
-let lastClickId: string | null = null;
-let lastClickTime = 0;
-let potentialDragId: string | null = null;
-let dragStartX = 0;
-let dragStartY = 0;
-let suppressClick = false;
-
-// ---------------------------------------------------------------------------
-// Tauri helpers
-// ---------------------------------------------------------------------------
-
-function isTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
-
-function loadTheme(): Theme {
-  const saved = localStorage.getItem(THEME_KEY);
-  return saved === "light" || saved === "dark" ? saved : "dark";
-}
-
-function applyTheme(): void {
-  document.documentElement.dataset.theme = theme;
-  localStorage.setItem(THEME_KEY, theme);
-  const btn = document.querySelector<HTMLButtonElement>("#btn-theme .icon");
-  if (btn) btn.textContent = theme === "dark" ? "☾" : "☀";
-}
-
-function toggleTheme(): void {
-  theme = theme === "dark" ? "light" : "dark";
-  applyTheme();
-}
-
-// ---------------------------------------------------------------------------
-// Accent (color theme)
-// ---------------------------------------------------------------------------
-
-type Accent = "leaf" | "ocean" | "berry" | "ember" | "rose" | "cyan" | "slate";
-
-const ACCENTS: { id: Accent; label: string; color: string }[] = [
+const ACCENTS = [
   { id: "leaf", label: "Leaf", color: "#7ed957" },
   { id: "ocean", label: "Ocean", color: "#5aa8ff" },
   { id: "berry", label: "Berry", color: "#b78cff" },
@@ -99,894 +122,1829 @@ const ACCENTS: { id: Accent; label: string; color: string }[] = [
   { id: "slate", label: "Slate", color: "#9aa5b1" },
 ];
 
-const ACCENT_KEY = "leaflet.accent";
+const FOLDER_COLORS = ["", "#7ed957", "#5aa8ff", "#b78cff", "#ffa04d", "#ff6f91", "#4dd6cf", "#f5d547", "#9aa5b1"];
 
-function loadAccent(): Accent {
-  const saved = localStorage.getItem(ACCENT_KEY);
-  return ACCENTS.some((a) => a.id === saved) ? (saved as Accent) : "leaf";
-}
+let theme: Theme = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+let accent = ACCENTS.some((a) => a.id === localStorage.getItem(ACCENT_KEY)) ? localStorage.getItem(ACCENT_KEY)! : "leaf";
 
-let accent: Accent = loadAccent();
-
-function applyAccent(): void {
+function applyAppearance(): void {
+  document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.accent = accent;
+  localStorage.setItem(THEME_KEY, theme);
   localStorage.setItem(ACCENT_KEY, accent);
+  const btn = document.querySelector<HTMLElement>("#btn-theme");
+  if (btn) btn.innerHTML = theme === "dark" ? I.ICON_MOON : I.ICON_SUN;
 }
 
-function setAccent(id: Accent): void {
+function setTheme(t: Theme): void {
+  theme = t;
+  applyAppearance();
+}
+
+function setAccent(id: string): void {
   accent = id;
-  applyAccent();
-  closePalette();
-  buildPalette();
+  applyAppearance();
 }
 
-function togglePalette(): void {
-  const p = document.querySelector<HTMLElement>("#palette");
-  if (p) p.hidden = !p.hidden;
-}
+const appearanceHooks = {
+  theme: () => theme,
+  setTheme,
+  accents: ACCENTS,
+  accent: () => accent,
+  setAccent,
+};
 
-function closePalette(): void {
-  const p = document.querySelector<HTMLElement>("#palette");
-  if (p) p.hidden = true;
-}
+// ---------------------------------------------------------------------------
+// View state local to the UI
+// ---------------------------------------------------------------------------
 
-function buildPalette(): void {
-  const grid = document.querySelector<HTMLElement>("#palette .palette-grid");
-  if (!grid) return;
-  grid.replaceChildren();
-  for (const a of ACCENTS) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "swatch" + (a.id === accent ? " active" : "");
-    btn.dataset.accent = a.id;
-    btn.title = a.label;
-    btn.setAttribute("aria-label", a.label);
-    btn.style.setProperty("--c", a.color);
-    btn.addEventListener("click", () => setAccent(a.id));
-    grid.appendChild(btn);
+let items: Item[] = [];
+let renderedCount = PAGE_SIZE;
+let lastRenderKey = "";
+let tagsCollapsed = localStorage.getItem("leaflet.tagsCollapsed") === "1";
+
+const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+
+function setView(v: View): void {
+  state.view = v;
+  state.selection.clear();
+  state.focusId = null;
+  state.anchorId = null;
+  if (v.kind === "collection") {
+    // Reveal the collection in the sidebar.
+    for (const p of pathTo(state.lib.forest, v.id) ?? []) state.expanded.add(p.id);
   }
+  saveUiPrefs();
+  notify();
+  $("#items").scrollTop = 0;
+}
+
+function sameView(a: View, b: View): boolean {
+  return viewKey(a) === viewKey(b);
 }
 
 // ---------------------------------------------------------------------------
-// Rendering
+// Shell
 // ---------------------------------------------------------------------------
 
-const treeEl = () => document.querySelector<HTMLElement>("#tree")!;
+function buildShell(): void {
+  $("#app").innerHTML = `
+    <header class="toolbar">
+      <div class="brand">
+        <span class="brand-icon">${I.ICON_LEAF}</span>
+        <span class="brand-name">Leaflet</span>
+      </div>
+      <div class="search">
+        <span class="search-icon">${I.ICON_SEARCH}</span>
+        <input id="search" type="text" placeholder="Search…  (#tag, site:, type:, is:favorite)" autocomplete="off" spellcheck="false" />
+        <button id="btn-search-help" class="search-help" type="button" title="Search syntax">?</button>
+        <button id="btn-search-clear" class="search-clear" type="button" title="Clear search" hidden>${I.ICON_X}</button>
+      </div>
+      <div class="toolbar-actions">
+        <button id="btn-add" class="btn primary" title="Add bookmark (Ctrl+N)">${I.ICON_PLUS}<span>Add</span></button>
+        <span class="sep"></span>
+        <button id="btn-undo" class="btn icon-btn" title="Undo (Ctrl+Z)">${I.ICON_UNDO}</button>
+        <button id="btn-redo" class="btn icon-btn" title="Redo (Ctrl+Shift+Z)">${I.ICON_REDO}</button>
+        <span class="sep"></span>
+        <button id="btn-import" class="btn icon-btn" title="Import (Ctrl+I)">${I.ICON_IMPORT}</button>
+        <button id="btn-export" class="btn icon-btn" title="Export (Ctrl+E)">${I.ICON_EXPORT}</button>
+        <button id="btn-tools" class="btn icon-btn" title="Tools">${I.ICON_TOOLS}</button>
+        <button id="btn-palette" class="btn icon-btn" title="Command palette (Ctrl+K)">${I.ICON_COMMAND}</button>
+        <span class="sep"></span>
+        <button id="btn-theme" class="btn icon-btn" title="Toggle light/dark"></button>
+        <button id="btn-settings" class="btn icon-btn" title="Settings (Ctrl+,)">${I.ICON_SETTINGS}</button>
+        <button id="btn-help" class="btn icon-btn" title="Help">${I.ICON_HELP}</button>
+      </div>
+    </header>
 
-function computeMatches(): void {
-  matches = new Set();
-  const q = query.trim().toLowerCase();
-  if (!q) return;
-  const walk = (nodes: Node[]) => {
-    for (const n of nodes) {
-      if (n.title.toLowerCase().includes(q) || (n.url && n.url.toLowerCase().includes(q))) {
-        matches.add(n.id);
-      }
-      if (n.type === "folder") walk(n.children);
-    }
-  };
-  walk(forest);
+    <main class="content">
+      <nav class="sidebar" id="sidebar" aria-label="Collections"></nav>
+      <section class="main-pane">
+        <div class="main-header" id="main-header"></div>
+        <div class="bulk-bar" id="bulk-bar" hidden></div>
+        <div class="items" id="items" tabindex="0" role="listbox" aria-multiselectable="true"></div>
+      </section>
+      <aside class="inspector-pane" id="inspector-pane">
+        <div id="inspector" class="inspector"></div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <span class="brand-mark">Leaflet · Vanguard Arts Software</span>
+      <span id="stats"></span>
+      <span id="file-status" class="file-status"></span>
+      <span id="save-status" class="dirty-indicator"></span>
+    </footer>
+  `;
 }
 
-function viewState(): ViewState {
-  return { expanded, selectedId, query, matches };
-}
+// ---------------------------------------------------------------------------
+// Rendering — orchestration
+// ---------------------------------------------------------------------------
 
 function render(): void {
-  computeMatches();
-  const el = treeEl();
-  el.replaceChildren(buildTree(forest, viewState()));
+  const key = `${viewKey(state.view)}|${state.query}|${state.sort}|${state.includeNested}`;
+  if (key !== lastRenderKey) {
+    renderedCount = PAGE_SIZE;
+    lastRenderKey = key;
+  }
+  items = computeItems(state.lib, state.view, { terms: state.terms, sort: state.sort, includeNested: state.includeNested });
+  // Selection only ever refers to visible items.
+  const visible = new Set(items.map((i) => i.node.id));
+  for (const id of [...state.selection]) if (!visible.has(id)) state.selection.delete(id);
+  renderSidebar();
+  renderHeader();
+  renderBulkBar();
+  renderItems();
   renderInspector();
-  renderStats();
-  renderEmptyState();
-  persistAutosave();
+  renderStatus();
+  $("#inspector-pane").hidden = !state.inspectorOpen;
+  $<HTMLButtonElement>("#btn-undo").disabled = !canUndo();
+  $<HTMLButtonElement>("#btn-redo").disabled = !canRedo();
+  $("#btn-undo").title = canUndo() ? `Undo ${undoLabel()} (Ctrl+Z)` : "Nothing to undo";
+  $("#btn-redo").title = canRedo() ? `Redo ${redoLabel()} (Ctrl+Shift+Z)` : "Nothing to redo";
 }
 
-function renderEmptyState(): void {
-  const el = treeEl();
-  if (forest.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-    empty.innerHTML = `
-      <div class="empty-icon">${ICON_LEAF}</div>
-      <p>No bookmarks yet — your little corner starts empty.</p>
+// ---------------------------------------------------------------------------
+// Sidebar
+// ---------------------------------------------------------------------------
+
+const SMART_ICONS: Record<SmartView, string> = {
+  all: I.ICON_ALL,
+  unsorted: I.ICON_INBOX,
+  favorites: I.ICON_STAR,
+  recent: I.ICON_CLOCK,
+  untagged: I.ICON_UNTAGGED,
+  duplicates: I.ICON_DUPES,
+  broken: I.ICON_BROKEN,
+  trash: I.ICON_TRASH,
+};
+
+function renderSidebar(): void {
+  const side = $("#sidebar");
+  const scroll = side.scrollTop;
+  const counts = smartCounts(state.lib);
+  const frag = document.createDocumentFragment();
+
+  const smart = h("div.side-section");
+  for (const s of SMART_VIEWS) {
+    // Hide empty "problem" views to keep the sidebar calm.
+    if ((s.kind === "duplicates" || s.kind === "broken") && counts[s.kind] === 0) continue;
+    const active = sameView(state.view, { kind: s.kind });
+    smart.append(
+      h(
+        "div.side-item",
+        { class: active ? "active" : undefined, "data-view": s.kind, role: "button", tabindex: 0 },
+        h("span.side-icon", { html: SMART_ICONS[s.kind] }),
+        h("span.side-label", { textContent: s.label }),
+        counts[s.kind] ? h("span.count", { textContent: counts[s.kind].toLocaleString() }) : null,
+      ),
+    );
+  }
+  frag.append(smart);
+
+  // Collections
+  const head = h(
+    "div.side-heading",
+    {},
+    h("span", { textContent: "Collections" }),
+    h("button.icon-only.small", { type: "button", id: "btn-new-collection", title: "New collection (Ctrl+Shift+N)", html: I.ICON_PLUS }),
+  );
+  const tree = h("div.tree", { id: "tree", role: "tree" });
+  const folders = state.lib.forest.filter(isFolder);
+  if (!folders.length) {
+    tree.append(h("div.side-empty.muted", { textContent: "No collections yet." }));
+  }
+  for (const f of folders) tree.append(buildFolderRow(f, 0));
+  frag.append(head, tree);
+
+  // Tags
+  const tags = tagCounts(state.lib.forest);
+  if (tags.size) {
+    const tagHead = h(
+      "div.side-heading.clickable",
+      { id: "tags-heading", role: "button", tabindex: 0, title: tagsCollapsed ? "Show tags" : "Hide tags" },
+      h("span", { html: `<span class="twisty ${tagsCollapsed ? "" : "open"}">${I.ICON_CHEVRON}</span> Tags` }),
+      h("span.count", { textContent: String(tags.size) }),
+    );
+    frag.append(tagHead);
+    if (!tagsCollapsed) {
+      const cloud = h("div.tag-list");
+      for (const [tag, n] of tags) {
+        const active = state.view.kind === "tag" && state.view.tag === tag;
+        cloud.append(
+          h(
+            "div.side-item.tag-item",
+            { class: active ? "active" : undefined, "data-tag": tag, role: "button", tabindex: 0 },
+            h("span.side-icon.hash", { textContent: "#" }),
+            h("span.side-label", { textContent: tag }),
+            h("span.count", { textContent: String(n) }),
+          ),
+        );
+      }
+      frag.append(cloud);
+    }
+  }
+  side.replaceChildren(frag);
+  side.scrollTop = scroll;
+}
+
+function buildFolderRow(node: Node, depth: number): HTMLElement {
+  const subfolders = node.children.filter(isFolder);
+  const isOpen = state.expanded.has(node.id);
+  const active = state.view.kind === "collection" && state.view.id === node.id;
+  const row = h("div.row.folder", {
+    "data-id": node.id,
+    "data-type": "folder",
+    role: "treeitem",
+    "aria-expanded": subfolders.length ? String(isOpen) : undefined,
+    class: active ? "selected" : undefined,
+    tabindex: -1,
+  });
+  row.style.paddingLeft = `calc(${depth} * var(--indent) + 6px)`;
+  row.innerHTML = `
+    <span class="twisty${subfolders.length ? "" : " empty"}">${subfolders.length ? I.ICON_CHEVRON : ""}</span>
+    <span class="icon"${node.color ? ` style="color:${esc(node.color)}"` : ""}>${isOpen && subfolders.length ? I.ICON_FOLDER_OPEN : I.ICON_FOLDER}</span>
+    <span class="title">${esc(node.title)}</span>
+    <span class="count">${deepCount(node) || ""}</span>
+  `;
+  const wrapper = h("div.node", {}, row);
+  if (isOpen && subfolders.length) {
+    const kids = h("div.children", { role: "group" });
+    for (const s of subfolders) kids.append(buildFolderRow(s, depth + 1));
+    wrapper.append(kids);
+  }
+  return wrapper;
+}
+
+// ---------------------------------------------------------------------------
+// Main header & bulk bar
+// ---------------------------------------------------------------------------
+
+const LAYOUTS: { id: Layout; label: string; icon: string }[] = [
+  { id: "list", label: "List", icon: I.ICON_LIST },
+  { id: "cards", label: "Cards", icon: I.ICON_CARDS },
+  { id: "headlines", label: "Headlines", icon: I.ICON_HEADLINES },
+  { id: "moodboard", label: "Moodboard", icon: I.ICON_MOODBOARD },
+];
+
+function renderHeader(): void {
+  const header = $("#main-header");
+  const v = state.view;
+  const crumbs = h("div.crumbs");
+  if (v.kind === "collection") {
+    const path = pathTo(state.lib.forest, v.id) ?? [];
+    for (const p of path) {
+      crumbs.append(h("button.crumb", { type: "button", textContent: p.title, onclick: () => setView({ kind: "collection", id: p.id }) }), h("span.crumb-sep", { textContent: "/" }));
+    }
+  }
+  const node = v.kind === "collection" ? findById(state.lib.forest, v.id)?.node : null;
+  const title = h("h1.view-title", {}, h("span", { textContent: viewTitle(state.lib, v) }));
+  if (node) {
+    title.append(h("button.icon-only.small", { type: "button", title: "Collection options", html: "⋯", onclick: (e: MouseEvent) => showFolderMenu(node.id, e.currentTarget as HTMLElement) }));
+  }
+  const count = h("span.view-count.muted", {
+    textContent: `${items.length.toLocaleString()} ${v.kind === "trash" ? "item" : "bookmark"}${items.length === 1 ? "" : "s"}${state.query ? " found" : ""}`,
+  });
+
+  const controls = h("div.view-controls");
+  if (state.query && v.kind !== "all") {
+    controls.append(h("button.chip", { type: "button", textContent: "Search everywhere", onclick: () => setView({ kind: "all" }) }));
+  }
+  if (v.kind === "trash") {
+    controls.append(
+      h("button.btn.danger.small", {
+        type: "button",
+        textContent: "Empty trash",
+        disabled: !state.lib.trash.length,
+        onclick: async () => {
+          if (await confirmDialog("Empty trash", `Permanently delete ${state.lib.trash.length} item(s)? You can still undo right after.`, { confirm: "Empty trash", danger: true })) emptyTrash();
+        },
+      }),
+    );
+  }
+  if (v.kind === "duplicates" && items.length) {
+    controls.append(
+      h("button.btn.primary.small", {
+        type: "button",
+        textContent: "Merge all duplicates",
+        title: "Keep the oldest copy of each link, merge tags & notes into it, move the rest to trash",
+        onclick: () => {
+          const n = mergeDuplicates();
+          toast(n ? `Merged — ${n} duplicate${n === 1 ? "" : "s"} moved to trash` : "No duplicates", n ? { label: "Undo", run: () => undo() } : undefined);
+        },
+      }),
+    );
+  }
+  if (v.kind === "broken" && items.length) {
+    controls.append(
+      h("button.btn.secondary.small", { type: "button", textContent: "Re-check", onclick: () => void checkLinksFor(items.map((i) => i.node.id)) }),
+    );
+  }
+  if (v.kind === "collection") {
+    controls.append(
+      h(
+        "button.icon-btn.btn.toggle",
+        {
+          type: "button",
+          class: state.includeNested ? "on" : undefined,
+          title: "Show bookmarks from nested collections",
+          onclick: () => {
+            state.includeNested = !state.includeNested;
+            saveUiPrefs();
+            notify();
+          },
+        },
+        h("span", { html: I.ICON_PIN_NESTED }),
+      ),
+    );
+  }
+  const sortBtn = h("button.btn.icon-btn.sort-btn", { type: "button", title: "Sort" }, h("span", { html: I.ICON_SORT }), h("span", { textContent: SORT_LABELS[state.sort] }));
+  sortBtn.addEventListener("click", () =>
+    showMenuAt(
+      sortBtn,
+      (Object.keys(SORT_LABELS) as SortMode[]).map((s) => ({
+        label: SORT_LABELS[s],
+        checked: state.sort === s,
+        run: () => {
+          state.sort = s;
+          saveUiPrefs();
+          notify();
+        },
+      })),
+    ),
+  );
+  const seg = h("div.segmented", { role: "group", "aria-label": "Layout" });
+  LAYOUTS.forEach((l, i) =>
+    seg.append(
+      h("button", {
+        type: "button",
+        title: `${l.label} (${i + 1})`,
+        class: state.layout === l.id ? "on" : undefined,
+        html: l.icon,
+        onclick: () => setLayout(l.id),
+      }),
+    ),
+  );
+  const inspectorToggle = h("button.btn.icon-btn.toggle", {
+    type: "button",
+    title: state.inspectorOpen ? "Hide details panel" : "Show details panel",
+    class: state.inspectorOpen ? "on" : undefined,
+    html: I.ICON_NOTE,
+    onclick: () => {
+      state.inspectorOpen = !state.inspectorOpen;
+      saveUiPrefs();
+      notify();
+    },
+  });
+  controls.append(sortBtn, seg, inspectorToggle);
+
+  const top = h("div.main-header-top", {}, h("div.main-title", {}, crumbs, title, count), controls);
+  header.replaceChildren(top);
+
+  // Sub-collections as chips.
+  if (node) {
+    const subs = node.children.filter(isFolder);
+    if (subs.length) {
+      const chips = h("div.subcollections");
+      for (const s of subs) {
+        chips.append(
+          h(
+            "button.chip.folder-chip",
+            { type: "button", "data-drop-folder": s.id, onclick: () => setView({ kind: "collection", id: s.id }) },
+            h("span", { html: I.ICON_FOLDER, style: s.color ? `color:${s.color}` : "" }),
+            h("span", { textContent: s.title }),
+            h("span.muted", { textContent: String(deepCount(s)) }),
+          ),
+        );
+      }
+      header.append(chips);
+    }
+  }
+}
+
+function setLayout(l: Layout): void {
+  state.layout = l;
+  saveUiPrefs();
+  notify();
+}
+
+function selectedIds(): string[] {
+  return [...state.selection];
+}
+
+function renderBulkBar(): void {
+  const bar = $("#bulk-bar");
+  const n = state.selection.size;
+  bar.hidden = n < 2;
+  if (n < 2) return;
+  const ids = selectedIds();
+  const inTrash = state.view.kind === "trash";
+  const btn = (label: string, icon: string, run: () => void, cls = "") =>
+    h("button.btn.small", { type: "button", class: cls || "secondary", onclick: run }, h("span", { html: icon }), h("span", { textContent: label }));
+  bar.replaceChildren(
+    h("span.bulk-count", { textContent: `${n} selected` }),
+    ...(inTrash
+      ? [btn("Restore", I.ICON_RESTORE, () => restoreFromTrash(ids)), btn("Delete forever", I.ICON_TRASH, () => void deleteForeverConfirm(ids), "danger")]
+      : [
+          btn("Open", I.ICON_OPEN, () => void openBookmarks(ids)),
+          btn("Move", I.ICON_MOVE, () => moveDialog(ids.length, (f) => moveWithToast(ids, f))),
+          btn("Tag", I.ICON_TAG, () => void tagDialog(ids)),
+          btn("Favorite", I.ICON_STAR, () => setFavorite(ids, !ids.every((id) => getNode(id)?.favorite))),
+          btn("Copy links", I.ICON_COPY, () => copyLinks(ids)),
+          btn("Refresh", I.ICON_REFRESH, () => void refreshMetadata(ids)),
+          btn("Check", I.ICON_BROKEN, () => void checkLinksFor(ids)),
+          btn("Delete", I.ICON_TRASH, () => trashWithUndo(ids), "danger"),
+        ]),
+    h("span.spacer"),
+    h("button.btn.small.secondary", { type: "button", textContent: "Select all", onclick: () => selectAll() }),
+    h("button.btn.small.secondary", { type: "button", textContent: "Clear", onclick: () => clearSelection() }),
+  );
+}
+
+async function deleteForeverConfirm(ids: string[]): Promise<void> {
+  if (await confirmDialog("Delete permanently", `Permanently delete ${ids.length} item(s)?`, { confirm: "Delete", danger: true })) deleteForever(ids);
+}
+
+function moveWithToast(ids: string[], folderId: string | null): void {
+  const n = moveInto(ids, folderId);
+  if (n) {
+    const where = folderId ? getNode(folderId)?.title : "Unsorted";
+    toast(`Moved ${n} item${n === 1 ? "" : "s"} to ${where}`, { label: "Undo", run: () => undo() });
+  }
+}
+
+async function tagDialog(ids: string[]): Promise<void> {
+  const value = await promptDialog(`Tag ${ids.length} bookmark${ids.length === 1 ? "" : "s"}`, "Tags to add (comma-separated)", "", {
+    confirm: "Add tags",
+    placeholder: "reading, research",
+    suggestions: [...tagCounts(state.lib.forest).keys()],
+  });
+  if (!value) return;
+  const tags = parseTags(value);
+  if (tags.length) addTagsTo(ids, tags);
+}
+
+// ---------------------------------------------------------------------------
+// Items
+// ---------------------------------------------------------------------------
+
+function iconSrc(node: Node): string | null {
+  if (node.icon && (node.icon.startsWith("data:") || (state.settings.remoteImages && /^https?:/i.test(node.icon)))) return node.icon;
+  return state.settings.remoteImages ? faviconUrl(node.url) : null;
+}
+
+function faviconHtml(node: Node): string {
+  const kind = detectKind(node.url);
+  const src = iconSrc(node);
+  const fallback = I.KIND_ICON[kind] ?? I.ICON_LINK;
+  return src
+    ? `<img class="favicon" src="${esc(src)}" alt="" loading="lazy" draggable="false" referrerpolicy="no-referrer" data-fallback="${kind}" />`
+    : `<span class="kind-icon">${fallback}</span>`;
+}
+
+function renderItems(): void {
+  const box = $("#items");
+  const scroll = box.scrollTop;
+  box.className = `items layout-${state.layout}`;
+  box.replaceChildren();
+
+  if (!items.length) {
+    box.append(emptyStateEl());
+    return;
+  }
+  const terms = highlightTerms(state.terms);
+  const frag = document.createDocumentFragment();
+  const showPath = state.view.kind !== "collection" || state.includeNested;
+  for (const item of items.slice(0, renderedCount)) frag.append(itemEl(item, terms, showPath));
+  box.append(frag);
+
+  if (items.length > renderedCount) {
+    const more = h("div.load-more", { textContent: `Showing ${renderedCount.toLocaleString()} of ${items.length.toLocaleString()} — scroll for more` });
+    box.append(more);
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        io.disconnect();
+        renderedCount += PAGE_SIZE * 2;
+        renderItems();
+      }
+    }, { root: box, rootMargin: "400px" });
+    io.observe(more);
+  }
+  box.scrollTop = scroll;
+}
+
+function itemEl(item: Item, terms: string[], showPath: boolean): HTMLElement {
+  const n = item.node;
+  const selected = state.selection.has(n.id);
+  const focused = state.focusId === n.id;
+  const el = h("div.item", {
+    "data-id": n.id,
+    "data-type": n.type,
+    role: "option",
+    "aria-selected": String(selected),
+    class: [selected ? "selected" : "", focused ? "focused" : "", n.broken ? "is-broken" : ""].filter(Boolean).join(" ") || undefined,
+  });
+  const domain = n.type === "bookmark" ? domainOf(n.url) : "";
+  const title = highlight(n.title, terms);
+  const tags = (n.tags ?? []).map((t) => `<span class="tag" data-tag="${esc(t)}">#${highlight(t, terms)}</span>`).join("");
+  const where = item.trash
+    ? `Deleted ${relativeTime(item.trash.deletedAt)}`
+    : showPath && item.path.length
+      ? item.path.map((p) => p.title).join(" / ")
+      : "";
+  const star = n.favorite ? `<span class="fav" title="Favorite">${I.ICON_STAR_FILLED}</span>` : "";
+  const broken = n.broken ? `<span class="badge danger" title="This link looked dead at the last check">broken</span>` : "";
+  const check = `<span class="check" title="Select">${I.ICON_CHECK}</span>`;
+  const desc = n.note || n.excerpt || "";
+  const icon = n.type === "folder" ? `<span class="kind-icon">${I.ICON_FOLDER}</span>` : faviconHtml(n);
+
+  switch (state.layout) {
+    case "headlines":
+      el.innerHTML = `${check}<span class="item-icon">${icon}</span><span class="item-title">${title}</span>${star}${broken}<span class="item-tags">${tags}</span><span class="item-domain">${esc(domain)}</span><span class="item-date">${formatDate(n.addDate)}</span>`;
+      break;
+    case "cards":
+    case "moodboard": {
+      const coverSrc = n.cover && state.settings.remoteImages ? n.cover : null;
+      const initial = esc((domain || n.title || "?").charAt(0).toUpperCase());
+      const cover = coverSrc
+        ? `<div class="cover"><img class="cover-img" src="${esc(coverSrc)}" alt="" loading="lazy" draggable="false" referrerpolicy="no-referrer" /></div>`
+        : state.layout === "cards"
+          ? `<div class="cover placeholder"><span>${initial}</span></div>`
+          : "";
+      el.innerHTML = `${cover}${check}<div class="card-body"><div class="item-title">${title}</div>${
+        desc && state.layout === "cards" ? `<div class="item-desc">${highlight(desc, terms)}</div>` : ""
+      }<div class="item-tags">${tags}</div><div class="item-meta"><span class="item-icon">${icon}</span><span class="item-domain">${esc(domain)}</span>${star}${broken}<span class="item-date">${formatDate(n.addDate)}</span></div>${
+        where ? `<div class="item-path">${esc(where)}</div>` : ""
+      }</div>`;
+      break;
+    }
+    default:
+      el.innerHTML = `${check}<span class="item-icon">${icon}</span><div class="item-main"><div class="item-title-row"><span class="item-title">${title}</span>${star}${broken}</div>${
+        desc ? `<div class="item-desc">${highlight(desc, terms)}</div>` : ""
+      }<div class="item-meta"><span class="item-domain">${esc(domain)}</span>${where ? `<span class="item-path">${esc(where)}</span>` : ""}<span class="item-date" title="${esc(formatDateTime(n.addDate))}">${formatDate(n.addDate)}</span><span class="item-tags">${tags}</span></div></div>`;
+  }
+  return el;
+}
+
+function emptyStateEl(): HTMLElement {
+  const v = state.view;
+  if (!state.lib.forest.length && v.kind !== "trash") {
+    const box = h("div.empty-state");
+    box.innerHTML = `
+      <div class="empty-icon">${I.ICON_LEAF}</div>
+      <h2>Your little corner starts empty</h2>
+      <p>Save your first link, bring in your browser bookmarks, or take a one-minute tour.</p>
       <div class="empty-actions">
-        <button id="btn-empty-import" class="btn primary">Import bookmarks</button>
-        <button id="btn-empty-tour" class="btn secondary">Take the tour</button>
+        <button class="btn primary" data-act="add">Add a link</button>
+        <button class="btn secondary" data-act="import">Import bookmarks</button>
+        <button class="btn secondary" data-act="tour">Take the tour</button>
       </div>
-    `;
-    el.appendChild(empty);
-    el.querySelector("#btn-empty-import")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openFromDisk();
-    });
-    el.querySelector("#btn-empty-tour")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      showTutorial(tutorialHooks());
-    });
+      <p class="muted small">Tip: paste a URL anywhere (Ctrl+V) or drag a link in from your browser.</p>`;
+    box.querySelector('[data-act="add"]')!.addEventListener("click", () => openAddDialog());
+    box.querySelector('[data-act="import"]')!.addEventListener("click", () => void importFromFile());
+    box.querySelector('[data-act="tour"]')!.addEventListener("click", () => showTutorial(tutorialHooks()));
+    return box;
   }
-}
-
-function renderStats(): void {
-  const { folders, bookmarks } = countNodes(forest);
-  const statsEl = document.querySelector<HTMLElement>("#stats");
-  if (statsEl) {
-    statsEl.textContent = `${bookmarks.toLocaleString()} bookmarks · ${folders.toLocaleString()} folders`;
-  }
-  const dirtyEl = document.querySelector<HTMLElement>("#dirty");
-  if (dirtyEl) dirtyEl.textContent = dirty ? "● Unsaved" : "Saved";
-  dirtyEl?.classList.toggle("dirty", dirty);
+  const messages: Partial<Record<View["kind"], string>> = {
+    favorites: "No favorites yet. Press F or click the star on a bookmark to add one.",
+    trash: "The trash is empty.",
+    duplicates: "No duplicate links. Nice and tidy!",
+    broken: "No broken links found. Use Tools → Check links to scan your library.",
+    untagged: "Every bookmark has at least one tag.",
+    recent: "Nothing added in the last 30 days.",
+    unsorted: "Nothing unsorted — every bookmark lives in a collection.",
+    collection: "This collection is empty. Add a link, or drag bookmarks onto it in the sidebar.",
+  };
+  const text = state.query ? `Nothing matches “${state.query}” here.` : messages[v.kind] ?? "Nothing here yet.";
+  return h("div.empty-state.small", {}, h("div.empty-icon", { html: I.ICON_LEAF }), h("p", { textContent: text }));
 }
 
 // ---------------------------------------------------------------------------
 // Inspector
 // ---------------------------------------------------------------------------
 
+let inspectorKey = "";
+
 function renderInspector(): void {
-  const panel = document.querySelector<HTMLElement>("#inspector");
-  if (!panel) return;
-  const found = selectedId ? findById(forest, selectedId) : null;
+  const panel = $("#inspector");
+  if (!state.inspectorOpen) return;
+  // Don't rebuild while the user is typing in the inspector (keeps focus/caret).
+  const active = document.activeElement;
+  const key = `${state.focusId}|${state.selection.size}|${viewKey(state.view)}`;
+  if (active && panel.contains(active) && (active as HTMLElement).matches("input, textarea, select") && key === inspectorKey) return;
+  inspectorKey = key;
   panel.replaceChildren();
 
-  if (!found) {
-    const hint = document.createElement("div");
-    hint.className = "inspector-empty";
-    hint.innerHTML = `
-      <div class="empty-icon">${ICON_LEAF}</div>
-      <p>Select an item to see its details and edit it here.</p>
-    `;
-    panel.appendChild(hint);
+  if (state.selection.size > 1) {
+    const ids = selectedIds();
+    const nodes = ids.map(getNode).filter((n): n is Node => !!n);
+    const tagSet = new Map<string, number>();
+    for (const n of nodes) for (const t of n.tags ?? []) tagSet.set(t, (tagSet.get(t) ?? 0) + 1);
+    panel.append(
+      h("div.inspector-section", {}, h("h2", { textContent: `${ids.length} selected` }), h("p.muted", { textContent: "Use the toolbar above the list for bulk actions." })),
+    );
+    if (tagSet.size) {
+      const tags = h("div.tag-editor.readonly");
+      for (const [t, c] of tagSet) {
+        tags.append(
+          h("span.tag-chip", {}, h("span", { textContent: `#${t}${c < nodes.length ? ` (${c})` : ""}` }), h("button", { type: "button", title: `Remove #${t} from selection`, html: "×", onclick: () => removeTagFrom(ids, t) })),
+        );
+      }
+      panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: "Tags in selection" }), tags));
+    }
     return;
   }
 
-  const { node } = found;
-  const heading = document.createElement("h2");
-  heading.textContent = node.type === "folder" ? "Folder" : "Bookmark";
-  panel.appendChild(heading);
+  const node = state.focusId ? getNode(state.focusId) : null;
+  if (node && node.type === "bookmark") return renderBookmarkInspector(panel, node);
+  if (node && node.type === "folder") return renderFolderInspector(panel, node);
+  if (state.view.kind === "collection") {
+    const f = getNode(state.view.id);
+    if (f) return renderFolderInspector(panel, f);
+  }
+  renderOverview(panel);
+}
 
-  const form = document.createElement("form");
-  form.className = "inspector-form";
+function field(label: string, control: HTMLElement, extra?: HTMLElement | null): HTMLElement {
+  return h("label.field", {}, h("span.field-label", {}, label, extra ?? null), control);
+}
 
-  const titleField = field("Title", input("title", node.title));
-  form.appendChild(titleField);
-
-  if (node.type === "bookmark") {
-    const urlField = field("URL", input("url", node.url, "url"));
-    form.appendChild(urlField);
-  } else {
-    const note = document.createElement("p");
-    note.className = "muted";
-    note.textContent = `${node.children.length} item${node.children.length === 1 ? "" : "s"} inside.`;
-    form.appendChild(note);
+function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
+  const trashed = isInTrash(node.id);
+  if (node.cover && state.settings.remoteImages) {
+    panel.append(h("div.inspector-cover", {}, h("img", { src: node.cover, alt: "", referrerpolicy: "no-referrer", draggable: false })));
   }
 
-  panel.appendChild(form);
-
-  const actions = document.createElement("div");
-  actions.className = "inspector-actions";
-
-  if (node.type === "folder") {
-    actions.append(
-      actionBtn("New subfolder", () => addFolder(node.id)),
-      actionBtn("Add bookmark", () => addBookmark(node.id)),
-    );
-  } else {
-    actions.append(actionBtn("Open link", () => openExternal(node)));
-  }
-
-  actions.append(
-    actionBtn("Rename", () => beginInlineRename(node.id), "secondary"),
-    actionBtn("Delete", () => deleteSelected(), "danger"),
+  const head = h(
+    "div.inspector-head",
+    {},
+    h("span.item-icon", { html: faviconHtml(node) }),
+    h("span.inspector-domain", { textContent: domainOf(node.url) || "Bookmark" }),
+    h("button.icon-only.fav-toggle", {
+      type: "button",
+      title: node.favorite ? "Remove from favorites (F)" : "Add to favorites (F)",
+      class: node.favorite ? "on" : undefined,
+      html: node.favorite ? I.ICON_STAR_FILLED : I.ICON_STAR,
+      disabled: trashed,
+      onclick: () => setFavorite([node.id], !node.favorite),
+    }),
   );
-  panel.appendChild(actions);
+  panel.append(head);
 
-  // Bind input changes to model.
-  const titleInput = form.querySelector<HTMLInputElement>('input[name="title"]')!;
-  titleInput.addEventListener("change", () => {
-    setTitle(node.id, titleInput.value.trim() || node.title);
-  });
-  const urlInput = form.querySelector<HTMLInputElement>('input[name="url"]');
-  if (urlInput) {
-    urlInput.addEventListener("change", () => {
-      setUrl(node.id, urlInput.value.trim());
-    });
-  }
-}
-
-function input(name: string, value: string, type = "text"): HTMLInputElement {
-  const el = document.createElement("input");
-  el.name = name;
-  el.type = type;
-  el.value = value;
-  el.spellcheck = false;
-  return el;
-}
-
-function field(label: string, control: HTMLElement): HTMLElement {
-  const wrap = document.createElement("label");
-  wrap.className = "field";
-  const span = document.createElement("span");
-  span.className = "field-label";
-  span.textContent = label;
-  wrap.append(span, control);
-  return wrap;
-}
-
-function actionBtn(
-  label: string,
-  onClick: () => void,
-  kind: "primary" | "secondary" | "danger" = "primary",
-): HTMLButtonElement {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.textContent = label;
-  btn.className = `btn ${kind}`;
-  btn.addEventListener("click", () => onClick());
-  return btn;
-}
-
-// ---------------------------------------------------------------------------
-// Mutations (each pushes undo before changing state)
-// ---------------------------------------------------------------------------
-
-function pushUndo(): void {
-  undoStack.push(cloneForest(forest));
-  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
-}
-
-function markDirty(): void {
-  dirty = true;
-}
-
-function setTitle(id: string, title: string): void {
-  const found = findById(forest, id);
-  if (!found || found.node.title === title) return;
-  pushUndo();
-  found.node.title = title;
-  found.node.lastModified = now();
-  markDirty();
-  render();
-}
-
-function setUrl(id: string, url: string): void {
-  const found = findById(forest, id);
-  if (!found || found.node.type !== "bookmark" || found.node.url === url) return;
-  pushUndo();
-  found.node.url = url;
-  markDirty();
-  render();
-}
-
-function addFolder(parentId: string | null): void {
-  pushUndo();
-  const folder = makeFolder("New folder");
-  if (parentId) {
-    const parent = findById(forest, parentId);
-    if (parent && parent.node.type === "folder") {
-      parent.node.children.push(folder);
-      expanded.add(parentId);
-    } else {
-      forest.push(folder);
-    }
-  } else {
-    forest.push(folder);
-  }
-  selectedId = folder.id;
-  markDirty();
-  render();
-  beginInlineRename(folder.id);
-}
-
-function addBookmark(parentId: string | null): void {
-  pushUndo();
-  const bookmark = makeBookmark("New bookmark", "https://");
-  if (parentId) {
-    const parent = findById(forest, parentId);
-    if (parent && parent.node.type === "folder") {
-      parent.node.children.push(bookmark);
-      expanded.add(parentId);
-    } else {
-      forest.push(bookmark);
-    }
-  } else {
-    forest.push(bookmark);
-  }
-  selectedId = bookmark.id;
-  markDirty();
-  render();
-  beginInlineRename(bookmark.id);
-}
-
-function deleteSelected(): void {
-  if (!selectedId) return;
-  pushUndo();
-  removeNode(forest, selectedId);
-  selectedId = null;
-  markDirty();
-  render();
-}
-
-function moveNode(dragId: string, targetId: string, position: DropPosition): void {
-  if (dragId === targetId) return;
-  const source = findById(forest, dragId);
-  if (!source) return;
-  // Refuse to drop a folder into its own descendant.
-  if (source.node.type === "folder" && containsNode(source.node, targetId)) return;
-
-  pushUndo();
-  const node = removeNode(forest, dragId)!;
-
-  const target = findById(forest, targetId);
-  if (!target) {
-    forest.push(node);
-  } else if (position === "inside" && target.node.type === "folder") {
-    target.node.children.push(node);
-    expanded.add(target.node.id);
-  } else {
-    const arr = target.parent ?? forest;
-    const index = position === "before" ? target.index : target.index + 1;
-    arr.splice(index, 0, node);
-  }
-  markDirty();
-  render();
-}
-
-// ---------------------------------------------------------------------------
-// Selection / expansion
-// ---------------------------------------------------------------------------
-
-function select(id: string | null): void {
-  selectedId = id;
-  render();
-}
-
-function toggleFolder(id: string): void {
-  if (expanded.has(id)) expanded.delete(id);
-  else expanded.add(id);
-  render();
-}
-
-// ---------------------------------------------------------------------------
-// Inline rename
-// ---------------------------------------------------------------------------
-
-function beginInlineRename(id: string): void {
-  const row = document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`);
-  if (!row) return;
-  const titleSpan = row.querySelector<HTMLElement>(".title");
-  if (!titleSpan) return;
-  const current = findById(forest, id)?.node.title ?? "";
-  const input = document.createElement("input");
-  input.className = "inline-input";
-  input.value = current;
-  input.spellcheck = false;
-  titleSpan.replaceWith(input);
-  input.focus();
-  input.select();
-
-  const commit = () => {
-    const value = input.value.trim();
-    if (value && value !== current) {
-      const found = findById(forest, id);
-      if (found) {
-        pushUndo();
-        found.node.title = value;
-        found.node.lastModified = now();
-        markDirty();
-      }
-    }
-    render();
-  };
-  input.addEventListener("blur", commit);
-  input.addEventListener("keydown", (e) => {
+  const title = h("textarea.title-input", { rows: 2, value: node.title, spellcheck: false, name: "title", disabled: trashed });
+  title.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      input.blur();
-    } else if (e.key === "Escape") {
-      input.removeEventListener("blur", commit);
-      render();
+      title.blur();
     }
+  });
+  title.addEventListener("change", () => updateNode(node.id, { title: title.value.replace(/\s+/g, " ").trim() || node.title }, "Rename"));
+
+  const url = h("input", { type: "url", value: node.url, spellcheck: false, name: "url", disabled: trashed });
+  url.addEventListener("change", () => updateNode(node.id, { url: url.value.trim() }, "Edit URL"));
+  const urlActions = h(
+    "span.field-actions",
+    {},
+    h("button.icon-only.small", { type: "button", title: "Copy link", html: I.ICON_COPY, onclick: (e: Event) => (e.preventDefault(), void copyText(node.url)) }),
+    h("button.icon-only.small", { type: "button", title: "Open in browser", html: I.ICON_OPEN, onclick: (e: Event) => (e.preventDefault(), void openBookmarks([node.id])) }),
+  );
+
+  const note = h("textarea", { rows: 4, value: node.note ?? "", placeholder: "Add a note…", name: "note", disabled: trashed });
+  note.addEventListener("change", () => updateNode(node.id, { note: note.value.trim() }, "Edit note"));
+
+  const form = h("div.inspector-form", {}, field("Title", title), field("URL", url, urlActions));
+
+  if (node.excerpt) form.append(h("div.field", {}, h("span.field-label", { textContent: "Description" }), h("p.excerpt", { textContent: node.excerpt })));
+  form.append(field("Note", note), field("Tags", tagEditor(node, trashed)));
+
+  if (!trashed) {
+    const parentId = findById(state.lib.forest, node.id)?.parentNode?.id ?? null;
+    const folder = folderSelect(parentId);
+    folder.addEventListener("change", () => moveWithToast([node.id], folder.value || null));
+    form.append(field("Collection", folder));
+  }
+  panel.append(form);
+
+  const kind = detectKind(node.url);
+  const meta = h(
+    "dl.meta-list",
+    {},
+    h("dt", { textContent: "Type" }),
+    h("dd", { textContent: kind[0].toUpperCase() + kind.slice(1) }),
+    h("dt", { textContent: "Added" }),
+    h("dd", { textContent: formatDateTime(node.addDate) }),
+    h("dt", { textContent: "Last opened" }),
+    h("dd", { textContent: node.lastVisit ? relativeTime(node.lastVisit) : "Never" }),
+    h("dt", { textContent: "Modified" }),
+    h("dd", { textContent: node.lastModified ? relativeTime(node.lastModified) : "—" }),
+    h("dt", { textContent: "Link check" }),
+    h("dd", { textContent: node.checkedAt ? `${node.broken ? "Broken" : "OK"} · ${relativeTime(node.checkedAt)}` : "Not checked" }),
+  );
+  panel.append(meta);
+
+  const actions = h("div.inspector-actions");
+  if (trashed) {
+    actions.append(
+      h("button.btn.primary", { type: "button", textContent: "Restore", onclick: () => restoreFromTrash([node.id]) }),
+      h("button.btn.danger", { type: "button", textContent: "Delete forever", onclick: () => void deleteForeverConfirm([node.id]) }),
+    );
+  } else {
+    actions.append(
+      h("button.btn.primary", { type: "button", onclick: () => void openBookmarks([node.id]) }, h("span", { html: I.ICON_OPEN }), h("span", { textContent: "Open" })),
+      h("button.btn.secondary", { type: "button", title: "Re-fetch title, description, cover & icon", onclick: () => void refreshMetadata([node.id]) }, h("span", { html: I.ICON_REFRESH }), h("span", { textContent: "Refresh" })),
+      h("button.btn.secondary", { type: "button", onclick: () => void checkLinksFor([node.id]) }, h("span", { html: I.ICON_BROKEN }), h("span", { textContent: "Check" })),
+      h("button.btn.danger", { type: "button", onclick: () => trashWithUndo([node.id]) }, h("span", { html: I.ICON_TRASH }), h("span", { textContent: "Delete" })),
+    );
+  }
+  panel.append(actions);
+}
+
+function tagEditor(node: Node, readonly: boolean): HTMLElement {
+  const box = h("div.tag-editor");
+  for (const t of node.tags ?? []) {
+    box.append(
+      h(
+        "span.tag-chip",
+        {},
+        h("button.tag-link", { type: "button", textContent: `#${t}`, title: `Show #${t}`, onclick: (e: Event) => (e.preventDefault(), setView({ kind: "tag", tag: t })) }),
+        readonly ? null : h("button", { type: "button", title: `Remove #${t}`, html: "×", onclick: (e: Event) => (e.preventDefault(), removeTagFrom([node.id], t)) }),
+      ),
+    );
+  }
+  if (!readonly) {
+    const input = h("input.tag-input", { type: "text", placeholder: node.tags?.length ? "" : "Add tags…", spellcheck: false, list: "inspector-tags-dl", name: "tags" });
+    const commit = () => {
+      const tags = parseTags(input.value);
+      input.value = "";
+      if (tags.length) addTagsTo([node.id], tags);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === ",") {
+        e.preventDefault();
+        commit();
+        // Keep typing more tags after the re-render.
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>("#inspector .tag-input")?.focus());
+      } else if (e.key === "Backspace" && !input.value && node.tags?.length) {
+        removeTagFrom([node.id], node.tags[node.tags.length - 1]);
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>("#inspector .tag-input")?.focus());
+      }
+    });
+    input.addEventListener("blur", commit);
+    box.append(input, h("datalist", { id: "inspector-tags-dl" }, ...[...tagCounts(state.lib.forest).keys()].map((t) => h("option", { value: t }))));
+    box.addEventListener("click", (e) => {
+      if (e.target === box) input.focus();
+    });
+  }
+  return box;
+}
+
+function renderFolderInspector(panel: HTMLElement, node: Node): void {
+  const trashed = isInTrash(node.id);
+  const { folders, bookmarks } = countNodes(node.children);
+  panel.append(
+    h(
+      "div.inspector-head",
+      {},
+      h("span.item-icon", { html: I.ICON_FOLDER, style: node.color ? `color:${node.color}` : "" }),
+      h("span.inspector-domain", { textContent: "Collection" }),
+    ),
+  );
+  const title = h("input", { type: "text", value: node.title, spellcheck: false, disabled: trashed });
+  title.addEventListener("change", () => updateNode(node.id, { title: title.value.trim() || node.title }, "Rename collection"));
+  const note = h("textarea", { rows: 3, value: node.note ?? "", placeholder: "Describe this collection…", disabled: trashed });
+  note.addEventListener("change", () => updateNode(node.id, { note: note.value.trim() }, "Edit description"));
+  const colors = h("div.color-row");
+  for (const c of FOLDER_COLORS) {
+    const b = h("button.swatch.small", { type: "button", title: c || "Default", class: (node.color ?? "") === c ? "active" : undefined, disabled: trashed });
+    b.style.setProperty("--c", c || "var(--text-faint)");
+    b.addEventListener("click", () => updateNode(node.id, { color: c }, "Collection color"));
+    colors.append(b);
+  }
+  panel.append(
+    h(
+      "div.inspector-form",
+      {},
+      field("Name", title),
+      field("Description", note),
+      h("div.field", {}, h("span.field-label", { textContent: "Color" }), colors),
+    ),
+    h(
+      "dl.meta-list",
+      {},
+      h("dt", { textContent: "Bookmarks" }),
+      h("dd", { textContent: bookmarks.toLocaleString() }),
+      h("dt", { textContent: "Sub-collections" }),
+      h("dd", { textContent: folders.toLocaleString() }),
+      h("dt", { textContent: "Created" }),
+      h("dd", { textContent: formatDate(node.addDate) }),
+    ),
+  );
+  const actions = h("div.inspector-actions");
+  if (trashed) {
+    actions.append(h("button.btn.primary", { type: "button", textContent: "Restore", onclick: () => restoreFromTrash([node.id]) }));
+  } else {
+    actions.append(
+      h("button.btn.primary", { type: "button", textContent: "Add bookmark here", onclick: () => openAddDialog(node.id) }),
+      h("button.btn.secondary", { type: "button", textContent: "New sub-collection", onclick: () => void newCollection(node.id) }),
+      h("button.btn.secondary", { type: "button", textContent: "Export…", onclick: () => exportDialog(node.id, node.title) }),
+      h("button.btn.danger", { type: "button", textContent: "Delete", onclick: () => void deleteFolder(node.id) }),
+    );
+  }
+  panel.append(actions);
+}
+
+function renderOverview(panel: HTMLElement): void {
+  const all = allBookmarks(state.lib.forest);
+  const { folders } = countNodes(state.lib.forest);
+  const domains = new Map<string, number>();
+  for (const { node } of all) {
+    const d = domainOf(node.url);
+    if (d) domains.set(d, (domains.get(d) ?? 0) + 1);
+  }
+  const topDomains = [...domains].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const topTags = [...tagCounts(state.lib.forest)].sort((a, b) => b[1] - a[1]).slice(0, 12);
+  panel.append(
+    h("div.inspector-section", {}, h("h2", { textContent: "Library" }), h("div.stat-grid", {}, stat(all.length, "bookmarks"), stat(folders, "collections"), stat(tagCounts(state.lib.forest).size, "tags"), stat(all.filter((i) => i.node.favorite).length, "favorites"))),
+  );
+  if (topDomains.length) {
+    const list = h("div.rank-list");
+    for (const [d, c] of topDomains) {
+      list.append(h("button.rank-item", { type: "button", onclick: () => searchFor(`site:${d}`) }, h("span", { textContent: d }), h("span.muted", { textContent: String(c) })));
+    }
+    panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: "Top sites" }), list));
+  }
+  if (topTags.length) {
+    const cloud = h("div.tag-editor.readonly");
+    for (const [t, c] of topTags) cloud.append(h("button.tag-chip.tag-link", { type: "button", textContent: `#${t} ${c}`, onclick: () => setView({ kind: "tag", tag: t }) }));
+    panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: "Popular tags" }), cloud));
+  }
+  panel.append(h("p.muted.small.inspector-hint", { textContent: "Select a bookmark to see and edit its details. Press Ctrl+K for the command palette." }));
+}
+
+function stat(n: number, label: string): HTMLElement {
+  return h("div.stat", {}, h("strong", { textContent: n.toLocaleString() }), h("span.muted", { textContent: label }));
+}
+
+function searchFor(q: string): void {
+  const input = $<HTMLInputElement>("#search");
+  input.value = q;
+  setQuery(q);
+  if (state.view.kind !== "all") setView({ kind: "all" });
+  syncSearchClear();
+}
+
+// ---------------------------------------------------------------------------
+// Status bar
+// ---------------------------------------------------------------------------
+
+function renderStatus(): void {
+  const { folders, bookmarks } = countNodes(state.lib.forest);
+  $("#stats").textContent = `${bookmarks.toLocaleString()} bookmarks · ${folders.toLocaleString()} collections`;
+  const file = $("#file-status");
+  if (state.linkedFile) {
+    const name = state.linkedFile.split(/[\\/]/).pop();
+    file.textContent = `⇄ ${name}${state.fileDirty ? " (unsynced)" : ""}`;
+    file.title = `Linked to ${state.linkedFile}`;
+  } else {
+    file.textContent = "";
+  }
+  const save = $("#save-status");
+  save.textContent = state.saveError ? "⚠ Save failed" : "Saved";
+  save.title = state.saveError ?? "Your library is saved automatically";
+  save.classList.toggle("dirty", !!state.saveError);
+}
+
+// ---------------------------------------------------------------------------
+// Selection
+// ---------------------------------------------------------------------------
+
+function focusItem(id: string | null, opts: { extend?: boolean; toggle?: boolean } = {}): void {
+  if (!id) {
+    state.focusId = null;
+    notify();
+    return;
+  }
+  if (opts.extend && state.anchorId) {
+    const ids = items.map((i) => i.node.id);
+    const a = ids.indexOf(state.anchorId);
+    const b = ids.indexOf(id);
+    if (a >= 0 && b >= 0) {
+      state.selection = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1));
+    }
+  } else if (opts.toggle) {
+    if (state.selection.has(id)) state.selection.delete(id);
+    else state.selection.add(id);
+    state.anchorId = id;
+  } else {
+    state.selection = new Set([id]);
+    state.anchorId = id;
+  }
+  state.focusId = id;
+  notify();
+  requestAnimationFrame(() => document.querySelector(`.item[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }));
+}
+
+function moveFocus(delta: number, extend: boolean): void {
+  if (!items.length) return;
+  const ids = items.map((i) => i.node.id);
+  const cur = state.focusId ? ids.indexOf(state.focusId) : -1;
+  let next = cur < 0 ? (delta > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, cur + delta));
+  if (next >= renderedCount) {
+    renderedCount = next + PAGE_SIZE;
+  }
+  if (extend && !state.anchorId) state.anchorId = ids[Math.max(cur, 0)];
+  focusItem(ids[next], { extend });
+}
+
+function selectAll(): void {
+  state.selection = new Set(items.map((i) => i.node.id));
+  notify();
+}
+
+function clearSelection(): void {
+  state.selection.clear();
+  state.focusId = null;
+  notify();
+}
+
+/** Ids an action should apply to: the selection, or the focused item. */
+function targetIds(): string[] {
+  if (state.selection.size) return selectedIds();
+  return state.focusId ? [state.focusId] : [];
+}
+
+// ---------------------------------------------------------------------------
+// Collections: create / rename / delete / menus
+// ---------------------------------------------------------------------------
+
+async function newCollection(parentId: string | null = null): Promise<void> {
+  const name = await promptDialog(parentId ? "New sub-collection" : "New collection", "Name", "", { confirm: "Create", placeholder: "e.g. Reading list" });
+  if (!name) return;
+  const f = addFolder(parentId, name);
+  setView({ kind: "collection", id: f.id });
+}
+
+async function renameCollection(id: string): Promise<void> {
+  const node = getNode(id);
+  if (!node) return;
+  const name = await promptDialog("Rename collection", "Name", node.title, { confirm: "Rename" });
+  if (name) updateNode(id, { title: name }, "Rename collection");
+}
+
+async function deleteFolder(id: string): Promise<void> {
+  const node = getNode(id);
+  if (!node) return;
+  const n = deepCount(node);
+  if (state.settings.confirmFolderDelete && n > 0) {
+    const ok = await confirmDialog("Delete collection", `Move “${node.title}” and its ${n} bookmark${n === 1 ? "" : "s"} to the trash?`, { confirm: "Move to trash", danger: true });
+    if (!ok) return;
+  }
+  trashWithUndo([id]);
+}
+
+function showFolderMenu(id: string, anchor: HTMLElement | { x: number; y: number }): void {
+  const node = getNode(id);
+  if (!node) return;
+  const entries: MenuEntry[] = [
+    { label: "Open", icon: I.ICON_FOLDER_OPEN, run: () => setView({ kind: "collection", id }) },
+    { label: "Add bookmark here", icon: I.ICON_PLUS, run: () => openAddDialog(id) },
+    { label: "New sub-collection", icon: I.ICON_FOLDER, run: () => void newCollection(id) },
+    "separator",
+    { label: "Rename", hint: "F2", run: () => void renameCollection(id) },
+    { label: "Edit details", run: () => ((state.focusId = id), (state.inspectorOpen = true), notify()) },
+    { label: "Sort by name", icon: I.ICON_SORT, run: () => sortFolder(id, "title") },
+    { label: "Sort by newest", run: () => sortFolder(id, "newest") },
+    { label: "Sort by site", run: () => sortFolder(id, "domain") },
+    "separator",
+    { label: "Open all links", icon: I.ICON_OPEN, run: () => void openBookmarks(allBookmarks(node.children).map((i) => i.node.id)) },
+    { label: "Fetch missing details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(allBookmarks(node.children).map((i) => i.node.id), false) },
+    { label: "Check links", icon: I.ICON_BROKEN, run: () => void checkLinksFor(allBookmarks(node.children).map((i) => i.node.id)) },
+    { label: "Export…", icon: I.ICON_EXPORT, run: () => exportDialog(id, node.title) },
+    "separator",
+    { label: "Delete", icon: I.ICON_TRASH, danger: true, run: () => void deleteFolder(id) },
+  ];
+  if (anchor instanceof HTMLElement) showMenuAt(anchor, entries);
+  else showMenu(entries, anchor.x, anchor.y);
+}
+
+function showTagMenu(tag: string, x: number, y: number): void {
+  showMenu(
+    [
+      { label: `Show #${tag}`, icon: I.ICON_TAG, run: () => setView({ kind: "tag", tag }) },
+      {
+        label: "Rename…",
+        run: async () => {
+          const name = await promptDialog("Rename tag", "New name (an existing tag name merges them)", tag, { confirm: "Rename", suggestions: [...tagCounts(state.lib.forest).keys()] });
+          if (name) renameTag(tag, name);
+        },
+      },
+      {
+        label: "Delete tag",
+        icon: I.ICON_TRASH,
+        danger: true,
+        run: async () => {
+          if (await confirmDialog("Delete tag", `Remove #${tag} from every bookmark? The bookmarks themselves stay.`, { confirm: "Delete tag", danger: true })) deleteTag(tag);
+        },
+      },
+    ],
+    x,
+    y,
+  );
+}
+
+function showItemMenu(id: string, x: number, y: number): void {
+  if (!state.selection.has(id)) focusItem(id);
+  const ids = targetIds();
+  const node = getNode(id);
+  if (!node) return;
+  if (isInTrash(id)) {
+    showMenu(
+      [
+        { label: "Restore", icon: I.ICON_RESTORE, run: () => restoreFromTrash(ids) },
+        { label: "Delete permanently", icon: I.ICON_TRASH, danger: true, run: () => void deleteForeverConfirm(ids) },
+      ],
+      x,
+      y,
+    );
+    return;
+  }
+  const many = ids.length > 1;
+  const parent = findById(state.lib.forest, id)?.parentNode;
+  showMenu(
+    [
+      ...(many ? [{ heading: `${ids.length} selected` }] : []),
+      { label: many ? "Open all" : "Open", icon: I.ICON_OPEN, hint: "Enter", run: () => void openBookmarks(ids) },
+      { label: many ? "Copy links" : "Copy link", icon: I.ICON_COPY, run: () => copyLinks(ids) },
+      ...(!many && state.view.kind !== "collection"
+        ? [{ label: parent ? `Show in “${parent.title}”` : "Show in Unsorted", icon: I.ICON_FOLDER_OPEN, run: () => revealInCollection(id) }]
+        : []),
+      "separator",
+      {
+        label: ids.every((i) => getNode(i)?.favorite) ? "Remove from favorites" : "Add to favorites",
+        icon: I.ICON_STAR,
+        hint: "F",
+        run: () => setFavorite(ids, !ids.every((i) => getNode(i)?.favorite)),
+      },
+      { label: "Add tags…", icon: I.ICON_TAG, hint: "T", run: () => void tagDialog(ids) },
+      { label: "Move to…", icon: I.ICON_MOVE, hint: "M", run: () => moveDialog(ids.length, (f) => moveWithToast(ids, f)) },
+      ...(!many ? [{ label: "Edit title", hint: "E", run: () => editTitle(id) }] : []),
+      "separator",
+      { label: "Refresh details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(ids) },
+      { label: "Check link" + (many ? "s" : ""), icon: I.ICON_BROKEN, run: () => void checkLinksFor(ids) },
+      "separator",
+      { label: "Delete", icon: I.ICON_TRASH, hint: "Del", danger: true, run: () => trashWithUndo(ids) },
+    ],
+    x,
+    y,
+  );
+}
+
+function revealInCollection(id: string): void {
+  const parent = findById(state.lib.forest, id)?.parentNode;
+  setView(parent ? { kind: "collection", id: parent.id } : { kind: "unsorted" });
+  if (state.query) {
+    $<HTMLInputElement>("#search").value = "";
+    setQuery("");
+    syncSearchClear();
+  }
+  requestAnimationFrame(() => focusItem(id));
+}
+
+function editTitle(id: string): void {
+  state.inspectorOpen = true;
+  state.focusId = id;
+  notify();
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLTextAreaElement>('#inspector [name="title"]') ?? document.querySelector<HTMLInputElement>("#inspector input");
+    el?.focus();
+    el?.select();
   });
 }
 
-// ---------------------------------------------------------------------------
-// External open
-// ---------------------------------------------------------------------------
-
-async function openExternal(node: Node): Promise<void> {
-  if (node.type !== "bookmark" || !node.url) return;
-  if (isTauri()) {
-    await openUrl(node.url);
-  } else {
-    window.open(node.url, "_blank", "noopener,noreferrer");
-  }
+function openAddDialog(folderId: string | null = currentFolderId(), url = ""): void {
+  addBookmarkDialog(
+    folderId,
+    (n) => {
+      toast("Bookmark saved", { label: "Undo", run: () => undo() });
+      const parent = findById(state.lib.forest, n.id)?.parentNode;
+      const inView = items.some((i) => i.node.id === n.id) || (state.view.kind === "collection" && parent?.id === state.view.id) || state.view.kind === "all";
+      if (inView) requestAnimationFrame(() => focusItem(n.id));
+      if (state.settings.autoFetch && isTauri() && !n.excerpt) void enrich(n.id);
+    },
+    url,
+  );
 }
 
 // ---------------------------------------------------------------------------
-// Import / export
+// Event wiring — sidebar
 // ---------------------------------------------------------------------------
 
-function importHtml(html: string): void {
-  const parsed = parseNetscape(html);
-  if (parsed.length === 0) {
-    alert("No bookmarks found in that file.");
-    return;
-  }
-  pushUndo();
-  forest = parsed;
-  expanded.clear();
-  selectedId = null;
-  markDirty();
-  render();
+let lastClickId: string | null = null;
+let lastClickTime = 0;
+
+// Any click elsewhere, or a key press, breaks a double-click sequence (so a
+// quick click on another control followed by a click on the same row can never
+// be mistaken for a double-click).
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "click",
+    (e) => {
+      const t = e.target as HTMLElement;
+      const id = t.closest<HTMLElement>("#items .item[data-id], #tree .row[data-id]")?.dataset.id;
+      if (id !== lastClickId) lastClickId = null;
+    },
+    true,
+  );
+  document.addEventListener("keydown", () => (lastClickId = null), true);
 }
 
-async function openFromDisk(): Promise<void> {
-  if (isTauri()) {
-    const selected = await openDialog({
-      multiple: false,
-      filters: [{ name: "Bookmarks (HTML)", extensions: ["html", "htm"] }],
-    });
-    if (!selected) return;
-    const path = Array.isArray(selected) ? selected[0] : selected;
-    if (!path) return;
-    const text = await readTextFile(path);
-    currentFile = path;
-    importHtml(text);
-    return;
-  }
-  // Browser fallback.
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = ".html,.htm";
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    importHtml(await file.text());
-  };
-  input.click();
+function isDoubleClick(id: string): boolean {
+  const t = Date.now();
+  const dbl = lastClickId === id && t - lastClickTime < DOUBLE_CLICK_MS;
+  lastClickId = id;
+  lastClickTime = dbl ? 0 : t;
+  return dbl;
 }
 
-function downloadBlob(html: string, filename: string): void {
-  const blob = new Blob([html], { type: "text/html" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-async function saveToDisk(): Promise<void> {
-  const html = serializeNetscape(forest);
-  if (isTauri()) {
-    let path = currentFile;
-    if (!path) {
-      const chosen = await saveDialog({
-        defaultPath: "bookmarks.html",
-        filters: [{ name: "Bookmarks (HTML)", extensions: ["html"] }],
-      });
-      if (!chosen) return;
-      path = chosen;
-    }
-    await writeTextFile(path, html);
-    currentFile = path;
-    dirty = false;
-    renderStats();
-    return;
-  }
-  downloadBlob(html, "bookmarks.html");
-  dirty = false;
-  renderStats();
-}
-
-function persistAutosave(): void {
-  if (!dirty) return;
-  // Autosave to localStorage so the browser/Tauri webview never loses work.
-  try {
-    localStorage.setItem(STORAGE_KEY, serializeNetscape(forest));
-  } catch {
-    // localStorage may be unavailable or too small for very large libraries.
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Undo
-// ---------------------------------------------------------------------------
-
-function undo(): void {
-  const prev = undoStack.pop();
-  if (!prev) return;
-  forest = prev;
-  selectedId = null;
-  markDirty();
-  render();
-}
-
-// ---------------------------------------------------------------------------
-// Drag & drop (pointer events)
-// ---------------------------------------------------------------------------
-
-function rowFromPoint(x: number, y: number): HTMLElement | null {
-  const el = document.elementFromPoint(x, y);
-  if (!el) return null;
-  return el.closest<HTMLElement>(".row[data-id]");
-}
-
-function dropPositionFor(row: HTMLElement, clientY: number): DropPosition {
-  const rect = row.getBoundingClientRect();
-  const rel = (clientY - rect.top) / rect.height;
-  if (row.dataset.type === "folder") {
-    if (rel < 0.25) return "before";
-    if (rel > 0.75) return "after";
-    return "inside";
-  }
-  return rel < 0.5 ? "before" : "after";
-}
-
-function clearDropIndicator(): void {
-  if (dropIndicatorEl) {
-    dropIndicatorEl.classList.remove("drop-before", "drop-inside", "drop-after");
-    dropIndicatorEl = null;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Event wiring
-// ---------------------------------------------------------------------------
-
-function bindTreeEvents(): void {
-  const container = treeEl();
-
-  container.addEventListener("click", (e) => {
-    // Swallow the click that follows a completed drag so it doesn't select/open.
+function bindSidebar(): void {
+  const side = $("#sidebar");
+  side.addEventListener("click", (e) => {
     if (suppressClick) {
       suppressClick = false;
       return;
     }
-    const target = e.target as HTMLElement;
-    const row = target.closest<HTMLElement>(".row[data-id]");
+    const t = e.target as HTMLElement;
+    if (t.closest("#btn-new-collection")) return void newCollection(null);
+    if (t.closest("#tags-heading")) {
+      tagsCollapsed = !tagsCollapsed;
+      localStorage.setItem("leaflet.tagsCollapsed", tagsCollapsed ? "1" : "0");
+      return notify();
+    }
+    const smart = t.closest<HTMLElement>("[data-view]");
+    if (smart) return setView({ kind: smart.dataset.view as SmartView });
+    const tag = t.closest<HTMLElement>("[data-tag]");
+    if (tag) return setView({ kind: "tag", tag: tag.dataset.tag! });
+    const row = t.closest<HTMLElement>(".row[data-id]");
     if (!row) return;
     const id = row.dataset.id!;
-    const now = Date.now();
-    const isDouble = lastClickId === id && now - lastClickTime < DOUBLE_CLICK_MS;
-    lastClickId = id;
-    lastClickTime = now;
-
-    // Clicking the twisty (or folder icon) toggles expansion.
-    if (target.closest(".twisty")) {
-      if (row.dataset.type === "folder") {
-        e.stopPropagation();
-        toggleFolder(id);
-        return;
-      }
+    if (t.closest(".twisty")) {
+      if (state.expanded.has(id)) state.expanded.delete(id);
+      else state.expanded.add(id);
+      saveUiPrefs();
+      return notify();
     }
-
-    // Detect the second click manually and treat it as a double-click. The
-    // native `dblclick` event does not fire reliably in the Linux WebKitGTK
-    // webview because the single-click handler re-renders the row between clicks.
-    if (isDouble) {
-      const node = findById(forest, id)?.node;
-      if (node) {
-        if (node.type === "folder") toggleFolder(id);
-        else void openExternal(node);
-      }
+    if (isDoubleClick(id)) {
+      void renameCollection(id);
       return;
     }
-
-    select(id);
+    setView({ kind: "collection", id });
   });
-
-  // Drag & drop: press anywhere on a row (except the expand twisty or an
-  // editing field) and move to reorder. The drag only engages after a small
-  // movement threshold, so an ordinary click still selects and a double-click
-  // still opens. Native HTML5 DnD is unreliable in the Linux WebKitGTK
-  // webview, so this is driven by mouse events + hit-testing instead.
-  container.addEventListener("mousedown", (e) => {
-    if (e.button !== 0) return;
-    const target = e.target as HTMLElement;
-    if (target.closest(".twisty") || isEditableTarget(target)) return;
-    const row = target.closest<HTMLElement>(".row[data-id]");
-    if (!row) return;
-    potentialDragId = row.dataset.id!;
-    dragStartX = e.clientX;
-    dragStartY = e.clientY;
-  });
-
-  document.addEventListener("mousemove", (e) => {
-    if (draggedId === null) {
-      if (potentialDragId === null) return;
-      const dx = e.clientX - dragStartX;
-      const dy = e.clientY - dragStartY;
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-      draggedId = potentialDragId;
-      potentialDragId = null;
-      document
-        .querySelector<HTMLElement>(`.row[data-id="${CSS.escape(draggedId)}"]`)
-        ?.classList.add("dragging");
-    }
-    e.preventDefault();
-    const row = rowFromPoint(e.clientX, e.clientY);
-    if (!row || row.dataset.id === draggedId) {
-      clearDropIndicator();
-      return;
-    }
-    const pos = dropPositionFor(row, e.clientY);
-    if (dropIndicatorEl && dropIndicatorEl !== row) {
-      dropIndicatorEl.classList.remove("drop-before", "drop-inside", "drop-after");
-    }
-    row.classList.remove("drop-before", "drop-inside", "drop-after");
-    row.classList.add(`drop-${pos}`);
-    dropIndicatorEl = row;
-  });
-
-  document.addEventListener("mouseup", (e) => {
-    if (draggedId !== null) {
-      const id = draggedId;
-      const row = rowFromPoint(e.clientX, e.clientY);
-      clearDropIndicator();
-      draggedId = null;
-      potentialDragId = null;
-      suppressClick = true;
-      document.querySelectorAll(".row.dragging").forEach((r) => r.classList.remove("dragging"));
-      if (row && row.dataset.id !== id) {
-        const pos = dropPositionFor(row, e.clientY);
-        moveNode(id, row.dataset.id!, pos);
-      }
-      return;
-    }
-    potentialDragId = null;
-  });
-}
-
-function bindToolbarEvents(): void {
-  const search = document.querySelector<HTMLInputElement>("#search");
-  search?.addEventListener("input", () => {
-    query = search.value;
-    render();
-  });
-
-  const bind = (id: string, fn: () => void) =>
-    document.querySelector<HTMLElement>(id)?.addEventListener("click", fn);
-
-  bind("#btn-add-folder", () => addFolder(selectedFolderId()));
-  bind("#btn-add-bookmark", () => addBookmark(selectedFolderId()));
-  bind("#btn-import", () => openFromDisk());
-  bind("#btn-export", () => saveToDisk());
-  bind("#btn-undo", () => undo());
-  bind("#btn-theme", () => toggleTheme());
-  bind("#btn-accent", () => togglePalette());
-  bind("#btn-expand", () => expandAll());
-  bind("#btn-collapse", () => collapseAll());
-  bind("#btn-help", () => showTutorial(tutorialHooks()));
-}
-
-function collectFolderIds(nodes: Node[], acc: Set<string>): void {
-  for (const n of nodes) {
-    if (n.type === "folder") {
-      acc.add(n.id);
-      collectFolderIds(n.children, acc);
-    }
-  }
-}
-
-function expandAll(): void {
-  const ids = new Set<string>();
-  collectFolderIds(forest, ids);
-  for (const id of ids) expanded.add(id);
-  render();
-}
-
-function collapseAll(): void {
-  expanded.clear();
-  render();
-}
-
-function selectedFolderId(): string | null {
-  if (!selectedId) return null;
-  const node = findById(forest, selectedId)?.node;
-  return node?.type === "folder" ? node.id : null;
-}
-
-function bindGlobalShortcuts(): void {
-  document.addEventListener("keydown", (e) => {
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === "s") {
+  side.addEventListener("contextmenu", (e) => {
+    const t = e.target as HTMLElement;
+    const row = t.closest<HTMLElement>(".row[data-id]");
+    const tag = t.closest<HTMLElement>("[data-tag]");
+    const smart = t.closest<HTMLElement>("[data-view]");
+    if (row) {
       e.preventDefault();
-      void saveToDisk();
-    } else if (mod && e.key.toLowerCase() === "o") {
+      showFolderMenu(row.dataset.id!, { x: e.clientX, y: e.clientY });
+    } else if (tag) {
       e.preventDefault();
-      void openFromDisk();
-    } else if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      showTagMenu(tag.dataset.tag!, e.clientX, e.clientY);
+    } else if (smart?.dataset.view === "trash") {
       e.preventDefault();
-      undo();
-    } else if (mod && e.key.toLowerCase() === "f") {
+      showMenu([{ label: "Empty trash", icon: I.ICON_TRASH, danger: true, disabled: !state.lib.trash.length, run: () => emptyTrash() }], e.clientX, e.clientY);
+    } else {
       e.preventDefault();
-      document.querySelector<HTMLInputElement>("#search")?.focus();
-    } else if (e.key === "Delete" || e.key === "Backspace") {
-      if (selectedId && !isEditableTarget(e.target)) {
+      showMenu([{ label: "New collection", icon: I.ICON_PLUS, run: () => void newCollection(null) }], e.clientX, e.clientY);
+    }
+  });
+  side.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement;
+    if (e.key === "Enter" || e.key === " ") {
+      if (t.matches("[data-view], [data-tag], #tags-heading")) {
         e.preventDefault();
-        deleteSelected();
-      }
-    } else if (e.key === "F2" && selectedId) {
-      e.preventDefault();
-      beginInlineRename(selectedId);
-    } else if (e.key === "Enter" && selectedId) {
-      const node = findById(forest, selectedId)?.node;
-      if (node && node.type === "bookmark" && !isEditableTarget(e.target)) {
-        openExternal(node);
+        t.click();
       }
     }
   });
 }
 
-function isEditableTarget(el: EventTarget | null): boolean {
-  return (
-    el instanceof HTMLElement &&
-    (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)
+// ---------------------------------------------------------------------------
+// Event wiring — items
+// ---------------------------------------------------------------------------
+
+function bindItems(): void {
+  const box = $("#items");
+  box.addEventListener("click", (e) => {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    const t = e.target as HTMLElement;
+    const tagEl = t.closest<HTMLElement>(".tag[data-tag]");
+    if (tagEl) {
+      e.stopPropagation();
+      return setView({ kind: "tag", tag: tagEl.dataset.tag! });
+    }
+    const el = t.closest<HTMLElement>(".item[data-id]");
+    if (!el) {
+      if (t === box) clearSelection();
+      return;
+    }
+    const id = el.dataset.id!;
+    if (t.closest(".check")) return focusItem(id, { toggle: true });
+    if (e.shiftKey) return focusItem(id, { extend: true });
+    if (e.ctrlKey || e.metaKey) return focusItem(id, { toggle: true });
+    if (isDoubleClick(id)) {
+      const node = getNode(id);
+      if (node?.type === "bookmark" && !isInTrash(id)) void openBookmarks([id]);
+      else if (node?.type === "folder" && !isInTrash(id)) setView({ kind: "collection", id });
+      return;
+    }
+    focusItem(id);
+  });
+  box.addEventListener("auxclick", (e) => {
+    // Middle-click opens, like a browser.
+    if (e.button !== 1) return;
+    const el = (e.target as HTMLElement).closest<HTMLElement>(".item[data-id]");
+    if (el && !isInTrash(el.dataset.id!)) {
+      e.preventDefault();
+      void openBookmarks([el.dataset.id!]);
+    }
+  });
+  box.addEventListener("contextmenu", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>(".item[data-id]");
+    e.preventDefault();
+    if (el) showItemMenu(el.dataset.id!, e.clientX, e.clientY);
+    else
+      showMenu(
+        [
+          { label: "Add bookmark", icon: I.ICON_PLUS, hint: "Ctrl+N", run: () => openAddDialog() },
+          { label: "New collection", icon: I.ICON_FOLDER, run: () => void newCollection(currentFolderId()) },
+          { label: "Select all", hint: "Ctrl+A", run: () => selectAll() },
+        ],
+        e.clientX,
+        e.clientY,
+      );
+  });
+
+  // Broken images → fall back to the content-type icon / placeholder.
+  document.addEventListener(
+    "error",
+    (e) => {
+      const img = e.target as HTMLElement;
+      if (!(img instanceof HTMLImageElement)) return;
+      if (img.classList.contains("favicon")) {
+        const kind = img.dataset.fallback ?? "link";
+        const span = h("span.kind-icon", { html: I.KIND_ICON[kind] ?? I.ICON_LINK });
+        img.replaceWith(span);
+      } else if (img.classList.contains("cover-img")) {
+        const cover = img.closest(".cover");
+        if (cover && state.layout === "moodboard") cover.remove();
+        else if (cover) {
+          cover.classList.add("placeholder");
+          img.remove();
+        }
+      } else if (img.closest(".inspector-cover")) {
+        img.closest(".inspector-cover")!.remove();
+      } else if (img.classList.contains("add-cover")) img.remove();
+    },
+    true,
   );
 }
 
 // ---------------------------------------------------------------------------
-// Setup
+// Drag & drop (mouse events + hit testing — reliable in WebKitGTK)
 // ---------------------------------------------------------------------------
 
-function now(): number {
-  return Math.floor(Date.now() / 1000);
+let pending: { ids: string[]; x: number; y: number; from: "tree" | "items" } | null = null;
+let dragging: { ids: string[]; from: "tree" | "items" } | null = null;
+let ghost: HTMLElement | null = null;
+let dropEl: HTMLElement | null = null;
+let suppressClick = false;
+
+type DropTarget =
+  | { kind: "tree"; el: HTMLElement; id: string; pos: DropPosition }
+  | { kind: "item"; el: HTMLElement; id: string; pos: DropPosition }
+  | { kind: "smart"; el: HTMLElement; view: SmartView }
+  | { kind: "tag"; el: HTMLElement; tag: string }
+  | { kind: "chip"; el: HTMLElement; id: string };
+
+function clearDrop(): void {
+  dropEl?.classList.remove("drop-before", "drop-inside", "drop-after", "drop-target");
+  dropEl = null;
 }
 
-function buildShell(): void {
-  const app = document.querySelector<HTMLElement>("#app")!;
-  app.innerHTML = `
-    <header class="toolbar">
-      <div class="brand">
-        <span class="brand-icon">${ICON_LEAF}</span>
-        <span class="brand-name">Leaflet</span>
-        <span class="brand-tagline">Your little corner of the internet</span>
-      </div>
-      <div class="search">
-        <span class="search-icon">⌕</span>
-        <input id="search" type="text" placeholder="Search bookmarks…" autocomplete="off" spellcheck="false" />
-      </div>
-      <div class="toolbar-actions">
-        <button id="btn-add-folder" class="btn" title="New folder (in selected folder)">＋ Folder</button>
-        <button id="btn-add-bookmark" class="btn" title="New bookmark">＋ Bookmark</button>
-        <span class="sep"></span>
-        <button id="btn-import" class="btn icon-btn" title="Import (Ctrl+O)">⤓ Import</button>
-        <button id="btn-export" class="btn icon-btn" title="Save / Export (Ctrl+S)">⇧ Save</button>
-        <button id="btn-undo" class="btn icon-btn" title="Undo (Ctrl+Z)">↶ Undo</button>
-        <button id="btn-expand" class="btn icon-btn" title="Expand all folders">⤢ Expand all</button>
-        <button id="btn-collapse" class="btn icon-btn" title="Collapse all folders">⊟ Collapse all</button>
-        <button id="btn-accent" class="btn icon-btn" title="Color theme"><span class="swatch-dot"></span></button>
-        <button id="btn-theme" class="btn icon-btn" title="Toggle theme"><span class="icon">☾</span></button>
-        <button id="btn-help" class="btn icon-btn" title="Take the tour / Help">?</button>
-      </div>
-      <div id="palette" class="palette" hidden>
-        <div class="palette-title">Color theme</div>
-        <div class="palette-grid"></div>
-      </div>
-    </header>
-
-    <main class="content">
-      <section class="tree-pane">
-        <div class="pane-header">
-          <span>Bookmarks</span>
-          <span class="muted">drag to reorder · dbl-click to open</span>
-        </div>
-        <div id="tree" class="tree" role="tree"></div>
-      </section>
-      <aside class="inspector-pane">
-        <div class="pane-header"><span>Inspector</span></div>
-        <div id="inspector" class="inspector"></div>
-      </aside>
-    </main>
-
-    <footer class="statusbar">
-      <span class="brand-mark">Vanguard Arts Software</span>
-      <span id="stats"></span>
-      <span id="dirty" class="dirty-indicator"></span>
-    </footer>
-  `;
-}
-
-function loadInitialData(): void {
-  // Leaflet starts with an EMPTY library — no seed or dummy data. We only
-  // restore the user's own autosaved bookmarks. (The tutorial can load the
-  // generic sample set, but only if the user explicitly opts in.)
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved) {
-    const parsed = parseNetscape(saved);
-    if (parsed.length > 0) {
-      forest = parsed;
-      return;
+function hitTest(x: number, y: number): DropTarget | null {
+  const el = document.elementFromPoint(x, y) as HTMLElement | null;
+  if (!el || !dragging) return null;
+  const draggingFolders = dragging.ids.some((id) => getNode(id)?.type === "folder");
+  const row = el.closest<HTMLElement>("#tree .row[data-id]");
+  if (row) {
+    const rect = row.getBoundingClientRect();
+    const rel = (y - rect.top) / rect.height;
+    // Bookmarks can only go *into* collections; folders can be reordered.
+    const pos: DropPosition = !draggingFolders ? "inside" : rel < 0.25 ? "before" : rel > 0.75 ? "after" : "inside";
+    return { kind: "tree", el: row, id: row.dataset.id!, pos };
+  }
+  const chip = el.closest<HTMLElement>("[data-drop-folder]");
+  if (chip) return { kind: "chip", el: chip, id: chip.dataset.dropFolder! };
+  const smart = el.closest<HTMLElement>(".side-item[data-view]");
+  if (smart) {
+    const v = smart.dataset.view as SmartView;
+    if (v === "trash" || (!draggingFolders && (v === "favorites" || v === "unsorted")) || (draggingFolders && v === "unsorted")) {
+      return { kind: "smart", el: smart, view: v };
     }
+    return null;
   }
-  forest = [];
-}
-
-// ---------------------------------------------------------------------------
-// Tutorial hooks (first-run onboarding)
-// ---------------------------------------------------------------------------
-
-function isEmptyLibrary(): boolean {
-  return forest.length === 0;
-}
-
-/** Load the generic sample set so a new user can explore. Undoable. */
-function loadSampleBookmarks(): void {
-  const parsed = parseNetscape(defaultBookmarksHtml);
-  if (parsed.length === 0) return;
-  pushUndo();
-  forest = parsed;
-  selectedId = null;
-  expanded.clear();
-  for (const n of forest) if (isFolder(n)) expanded.add(n.id);
-  markDirty();
-  render();
-}
-
-/** Return to a clean slate (only meaningful right after loading a sample). */
-function startEmptyLibrary(): void {
-  if (forest.length === 0) {
-    render();
-    return;
+  const tag = el.closest<HTMLElement>(".side-item[data-tag]");
+  if (tag && !draggingFolders) return { kind: "tag", el: tag, tag: tag.dataset.tag! };
+  const item = el.closest<HTMLElement>("#items .item[data-id]");
+  if (item && dragging.from === "items" && state.sort === "manual" && (state.view.kind === "collection" || state.view.kind === "unsorted") && !state.query) {
+    const rect = item.getBoundingClientRect();
+    const horizontal = state.layout === "cards" || state.layout === "moodboard";
+    const rel = horizontal ? (x - rect.left) / rect.width : (y - rect.top) / rect.height;
+    return { kind: "item", el: item, id: item.dataset.id!, pos: rel < 0.5 ? "before" : "after" };
   }
-  pushUndo();
-  forest = [];
-  expanded.clear();
-  selectedId = null;
-  markDirty();
-  render();
+  return null;
 }
 
-function tutorialHooks(): TutorialHooks {
-  return {
-    isEmpty: isEmptyLibrary,
-    loadSample: loadSampleBookmarks,
-    startEmpty: startEmptyLibrary,
-  };
-}
-
-function init(): void {
-  buildShell();
-  loadInitialData();
-  applyTheme();
-  applyAccent();
-  buildPalette();
-  bindTreeEvents();
-  bindToolbarEvents();
-  bindGlobalShortcuts();
-
-  // Close the color palette when clicking outside it.
-  document.addEventListener("click", (e) => {
-    const p = document.querySelector<HTMLElement>("#palette");
-    if (!p || p.hidden) return;
-    const target = e.target as HTMLElement;
-    if (!target.closest("#palette") && !target.closest("#btn-accent")) {
-      p.hidden = true;
+function bindDragAndDrop(): void {
+  document.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    const t = e.target as HTMLElement;
+    if (t.closest(".twisty, input, textarea, select, button, .check, .tag")) return;
+    const row = t.closest<HTMLElement>("#tree .row[data-id]");
+    const item = t.closest<HTMLElement>("#items .item[data-id]");
+    if (row) pending = { ids: [row.dataset.id!], x: e.clientX, y: e.clientY, from: "tree" };
+    else if (item && !isInTrash(item.dataset.id!)) {
+      const id = item.dataset.id!;
+      const ids = state.selection.has(id) ? selectedIds() : [id];
+      pending = { ids, x: e.clientX, y: e.clientY, from: "items" };
     }
   });
 
-  // Auto-expand the first level so the tree isn't a wall of collapsed folders.
-  for (const node of forest) {
-    if (isFolder(node)) expanded.add(node.id);
-  }
+  document.addEventListener("mousemove", (e) => {
+    if (!dragging) {
+      if (!pending || Math.hypot(e.clientX - pending.x, e.clientY - pending.y) < DRAG_THRESHOLD) return;
+      dragging = { ids: pending.ids, from: pending.from };
+      pending = null;
+      document.body.classList.add("is-dragging");
+      const first = getNode(dragging.ids[0]);
+      ghost = h("div.drag-ghost", { textContent: dragging.ids.length > 1 ? `${dragging.ids.length} items` : first?.title ?? "" });
+      document.body.append(ghost);
+    }
+    e.preventDefault();
+    ghost!.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
+    const target = hitTest(e.clientX, e.clientY);
+    clearDrop();
+    if (!target || ("id" in target && dragging.ids.includes(target.id))) return;
+    dropEl = target.el;
+    if (target.kind === "tree" || target.kind === "item") target.el.classList.add(`drop-${target.pos}`);
+    else target.el.classList.add("drop-target");
+  });
 
+  document.addEventListener("mouseup", (e) => {
+    pending = null;
+    if (!dragging) return;
+    const { ids } = dragging;
+    const target = hitTest(e.clientX, e.clientY);
+    dragging = null;
+    clearDrop();
+    ghost?.remove();
+    ghost = null;
+    document.body.classList.remove("is-dragging");
+    suppressClick = true;
+    setTimeout(() => (suppressClick = false), 0);
+    if (!target) return;
+    switch (target.kind) {
+      case "tree":
+        if (ids.includes(target.id)) return;
+        if (target.pos === "inside") moveWithToast(ids, target.id);
+        else moveRelative(ids, target.id, target.pos);
+        break;
+      case "chip":
+        moveWithToast(ids, target.id);
+        break;
+      case "item":
+        if (!ids.includes(target.id)) moveRelative(ids, target.id, target.pos);
+        break;
+      case "smart":
+        if (target.view === "trash") trashWithUndo(ids);
+        else if (target.view === "favorites") setFavorite(ids, true);
+        else if (target.view === "unsorted") moveWithToast(ids, null);
+        break;
+      case "tag":
+        addTagsTo(ids, [target.tag]);
+        toast(`Tagged #${target.tag}`, { label: "Undo", run: () => undo() });
+        break;
+    }
+  });
+}
+
+/** Links / files dragged in from outside (browser, file manager). */
+function bindExternalDrop(): void {
+  const isExternal = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].some((t) => t === "Files" || t === "text/uri-list" || t === "text/plain");
+  document.addEventListener("dragover", (e) => {
+    if (!isExternal(e)) return;
+    e.preventDefault();
+    document.body.classList.add("drop-hover");
+  });
+  document.addEventListener("dragleave", (e) => {
+    if (!e.relatedTarget) document.body.classList.remove("drop-hover");
+  });
+  document.addEventListener("drop", async (e) => {
+    document.body.classList.remove("drop-hover");
+    if (!e.dataTransfer) return;
+    e.preventDefault();
+    // Drop onto a sidebar collection → save there.
+    const row = (e.target as HTMLElement).closest<HTMLElement>("#tree .row[data-id]");
+    const folderId = row ? row.dataset.id! : currentFolderId();
+    const files = [...e.dataTransfer.files];
+    if (files.length) {
+      for (const f of files) importText(await f.text(), f.name);
+      return;
+    }
+    const text = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+    const urls = text.split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !s.startsWith("#") && isWebUrl(s));
+    if (urls.length) quickAddUrls(urls, folderId);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Toolbar & search
+// ---------------------------------------------------------------------------
+
+function syncSearchClear(): void {
+  $("#btn-search-clear").hidden = !$<HTMLInputElement>("#search").value;
+}
+
+function bindToolbar(): void {
+  const search = $<HTMLInputElement>("#search");
+  let t: number | undefined;
+  search.addEventListener("input", () => {
+    syncSearchClear();
+    window.clearTimeout(t);
+    t = window.setTimeout(() => setQuery(search.value), 120);
+  });
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (search.value) {
+        search.value = "";
+        setQuery("");
+        syncSearchClear();
+      } else search.blur();
+    } else if (e.key === "ArrowDown" || e.key === "Enter") {
+      e.preventDefault();
+      setQuery(search.value);
+      $("#items").focus();
+      requestAnimationFrame(() => moveFocus(1, false));
+    }
+  });
+  $("#btn-search-clear").addEventListener("click", () => {
+    search.value = "";
+    setQuery("");
+    syncSearchClear();
+    search.focus();
+  });
+  $("#btn-search-help").addEventListener("click", (e) => {
+    showMenuAt(e.currentTarget as HTMLElement, [
+      { heading: "Search syntax — click to insert" },
+      ...SEARCH_HELP.map(([syntax, desc]) => ({
+        label: syntax,
+        hint: desc,
+        run: () => {
+          const example = syntax.split(/\s{2,}/)[0].replace(/[“”]/g, '"');
+          search.value = (search.value ? search.value + " " : "") + example;
+          setQuery(search.value);
+          syncSearchClear();
+          search.focus();
+        },
+      })),
+    ]);
+  });
+
+  const on = (id: string, fn: (e: MouseEvent) => void) => $(id).addEventListener("click", fn);
+  on("#btn-add", (e) =>
+    showMenuAt(e.currentTarget as HTMLElement, [
+      { label: "Add bookmark…", icon: I.ICON_LINK, hint: "Ctrl+N", run: () => openAddDialog() },
+      { label: "New collection…", icon: I.ICON_FOLDER, hint: "Ctrl+Shift+N", run: () => void newCollection(currentFolderId()) },
+      { label: "Paste links from clipboard", icon: I.ICON_COPY, hint: "Ctrl+V", run: () => void pasteLinks() },
+    ]),
+  );
+  on("#btn-undo", () => doUndo());
+  on("#btn-redo", () => doRedo());
+  on("#btn-import", (e) =>
+    showMenuAt(e.currentTarget as HTMLElement, [
+      { label: "Import file into a new collection…", icon: I.ICON_IMPORT, hint: "Ctrl+I", run: () => void importFromFile() },
+      { label: "Open & link a bookmarks.html…", icon: I.ICON_FOLDER_OPEN, hint: "Ctrl+O", run: () => void openAndLinkFile() },
+      { heading: "Supports browser HTML exports, Raindrop, Pocket & Pinboard, Leaflet JSON, CSV and plain URL lists" },
+    ]),
+  );
+  on("#btn-export", (e) =>
+    showMenuAt(e.currentTarget as HTMLElement, [
+      { label: "Export library…", icon: I.ICON_EXPORT, hint: "Ctrl+E", run: () => exportDialog() },
+      { label: state.linkedFile ? "Save to linked file" : "Save as bookmarks.html…", icon: I.ICON_IMPORT, hint: "Ctrl+S", run: () => void saveToLinkedFile() },
+      ...(state.linkedFile
+        ? [
+            { label: "Save to a different file…", run: () => void saveToLinkedFile(true) },
+            { label: "Unlink file", run: () => ((state.linkedFile = null), localStorage.removeItem("leaflet.linkedFile"), notify()) },
+          ]
+        : []),
+    ]),
+  );
+  on("#btn-tools", (e) => showMenuAt(e.currentTarget as HTMLElement, toolsMenu()));
+  on("#btn-palette", () => openPalette());
+  on("#btn-theme", () => setTheme(theme === "dark" ? "light" : "dark"));
+  on("#btn-settings", () => void settingsDialog(appearanceHooks));
+  on("#btn-help", (e) =>
+    showMenuAt(e.currentTarget as HTMLElement, [
+      { label: "Take the tour", icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
+      { label: "Keyboard shortcuts", icon: I.ICON_COMMAND, hint: "?", run: () => shortcutsDialog() },
+      { label: "Project on GitHub", icon: I.ICON_OPEN, run: () => void openLink("https://github.com/VanguardArts/Leaflet") },
+    ]),
+  );
+}
+
+function toolsMenu(): MenuEntry[] {
+  const allIds = () => allBookmarks(state.lib.forest).map((i) => i.node.id);
+  return [
+    { label: "Fetch missing page details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(idsMissingMetadata(), false), disabled: !isTauri() },
+    { label: "Check all links", icon: I.ICON_BROKEN, run: () => void checkLinksFor(allIds()), disabled: !isTauri() },
+    {
+      label: "Merge duplicate links",
+      icon: I.ICON_DUPES,
+      run: () => {
+        const n = mergeDuplicates();
+        toast(n ? `Merged ${n} duplicate${n === 1 ? "" : "s"}` : "No duplicates found", n ? { label: "Undo", run: () => undo() } : undefined);
+      },
+    },
+    { label: "Find duplicates", icon: I.ICON_DUPES, run: () => setView({ kind: "duplicates" }) },
+    "separator",
+    { label: "Expand all collections", run: () => expandAll(true) },
+    { label: "Collapse all collections", run: () => expandAll(false) },
+    { label: "Sort top level by name", icon: I.ICON_SORT, run: () => sortFolder(null, "title") },
+  ];
+}
+
+function expandAll(open: boolean): void {
+  state.expanded.clear();
+  if (open) for (const { node } of allFolders()) state.expanded.add(node.id);
+  saveUiPrefs();
+  notify();
+}
+
+function allFolders(): { node: Node; path: Node[] }[] {
+  const out: { node: Node; path: Node[] }[] = [];
+  const walkF = (nodes: Node[], path: Node[]) => {
+    for (const n of nodes) if (n.type === "folder") {
+      out.push({ node: n, path });
+      walkF(n.children, [...path, n]);
+    }
+  };
+  walkF(state.lib.forest, []);
+  return out;
+}
+
+function doUndo(): void {
+  const label = undo();
+  toast(label ? `Undid: ${label}` : "Nothing to undo", undefined, 2000);
+}
+
+function doRedo(): void {
+  const label = redo();
+  toast(label ? `Redid: ${label}` : "Nothing to redo", undefined, 2000);
+}
+
+async function pasteLinks(): Promise<void> {
+  try {
+    const text = await navigator.clipboard.readText();
+    const urls = text.split(/\s+/).filter(isWebUrl);
+    if (urls.length) quickAddUrls(urls, currentFolderId());
+    else toast("No links on the clipboard");
+  } catch {
+    toast("Clipboard unavailable — press Ctrl+V instead");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Command palette
+// ---------------------------------------------------------------------------
+
+function openPalette(): void {
+  commandPalette((q) => {
+    const cmds: Command[] = [
+      { group: "Actions", label: "Add bookmark", icon: I.ICON_PLUS, hint: "Ctrl+N", run: () => openAddDialog() },
+      { group: "Actions", label: "New collection", icon: I.ICON_FOLDER, hint: "Ctrl+Shift+N", run: () => void newCollection(currentFolderId()) },
+      { group: "Actions", label: "Import bookmarks", icon: I.ICON_IMPORT, keywords: "html csv json pocket raindrop pinboard", run: () => void importFromFile() },
+      { group: "Actions", label: "Export library", icon: I.ICON_EXPORT, keywords: "backup html csv markdown json", run: () => exportDialog() },
+      { group: "Actions", label: "Open & link bookmarks file", icon: I.ICON_FOLDER_OPEN, run: () => void openAndLinkFile() },
+      { group: "Actions", label: "Check all links", icon: I.ICON_BROKEN, keywords: "broken dead", run: () => void checkLinksFor(allBookmarks(state.lib.forest).map((i) => i.node.id)) },
+      { group: "Actions", label: "Fetch missing page details", icon: I.ICON_REFRESH, keywords: "metadata covers titles", run: () => void refreshMetadata(idsMissingMetadata(), false) },
+      { group: "Actions", label: "Merge duplicate links", icon: I.ICON_DUPES, run: () => mergeDuplicates() },
+      { group: "Actions", label: `Switch to ${theme === "dark" ? "light" : "dark"} theme`, icon: theme === "dark" ? I.ICON_SUN : I.ICON_MOON, run: () => setTheme(theme === "dark" ? "light" : "dark") },
+      { group: "Actions", label: "Settings", icon: I.ICON_SETTINGS, hint: "Ctrl+,", run: () => void settingsDialog(appearanceHooks) },
+      { group: "Actions", label: "Keyboard shortcuts", icon: I.ICON_COMMAND, run: () => shortcutsDialog() },
+      { group: "Actions", label: "Take the tour", icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
+      ...LAYOUTS.map((l, i) => ({ group: "Layout", label: `${l.label} layout`, icon: l.icon, hint: String(i + 1), run: () => setLayout(l.id) })),
+      ...SMART_VIEWS.map((s) => ({ group: "Go to", label: s.label, icon: SMART_ICONS[s.kind], run: () => setView({ kind: s.kind }) })),
+      ...allFolders().map(({ node, path }) => ({
+        group: "Collections",
+        label: [...path.map((p) => p.title), node.title].join(" / "),
+        icon: I.ICON_FOLDER,
+        run: () => setView({ kind: "collection", id: node.id }),
+      })),
+      ...[...tagCounts(state.lib.forest)].map(([t, c]) => ({ group: "Tags", label: `#${t}`, icon: I.ICON_TAG, hint: String(c), run: () => setView({ kind: "tag", tag: t }) })),
+    ];
+    if (q.length >= 2) {
+      const hits = allBookmarks(state.lib.forest)
+        .filter((i) => i.node.title.toLowerCase().includes(q) || i.node.url.toLowerCase().includes(q))
+        .slice(0, 25);
+      for (const { node } of hits) {
+        cmds.push({ group: "Bookmarks", label: node.title, keywords: node.url, icon: I.ICON_LINK, hint: domainOf(node.url), run: () => revealInCollection(node.id) });
+      }
+    }
+    return cmds;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard
+// ---------------------------------------------------------------------------
+
+function isEditable(el: EventTarget | null): boolean {
+  return el instanceof HTMLElement && (el.matches("input, textarea, select") || el.isContentEditable);
+}
+
+function bindKeyboard(): void {
+  document.addEventListener("keydown", (e) => {
+    if (document.querySelector(".modal-backdrop, .tutorial-backdrop")) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    const editing = isEditable(e.target);
+
+    if (mod) {
+      const handled = (fn: () => void) => {
+        e.preventDefault();
+        fn();
+      };
+      if (key === "k") return handled(openPalette);
+      if (key === "f") return handled(() => $<HTMLInputElement>("#search").select());
+      if (key === "n" && e.shiftKey) return handled(() => void newCollection(currentFolderId()));
+      if (key === "n") return handled(() => openAddDialog());
+      if (key === "s") return handled(() => void saveToLinkedFile());
+      if (key === "o") return handled(() => void openAndLinkFile());
+      if (key === "i") return handled(() => void importFromFile());
+      if (key === "e") return handled(() => exportDialog());
+      if (key === ",") return handled(() => void settingsDialog(appearanceHooks));
+      if (editing) return; // let text fields keep their own undo/select-all
+      if ((key === "z" && e.shiftKey) || key === "y") return handled(doRedo);
+      if (key === "z") return handled(doUndo);
+      if (key === "a") return handled(selectAll);
+      return;
+    }
+    if (editing) return;
+
+    const ids = targetIds();
+    switch (e.key) {
+      case "/":
+        e.preventDefault();
+        $<HTMLInputElement>("#search").select();
+        break;
+      case "?":
+        shortcutsDialog();
+        break;
+      case "ArrowDown":
+      case "j":
+        e.preventDefault();
+        moveFocus(1, e.shiftKey);
+        break;
+      case "ArrowUp":
+      case "k":
+        e.preventDefault();
+        moveFocus(-1, e.shiftKey);
+        break;
+      case "Home":
+        e.preventDefault();
+        if (items.length) focusItem(items[0].node.id);
+        break;
+      case "End":
+        e.preventDefault();
+        if (items.length) {
+          renderedCount = items.length;
+          focusItem(items[items.length - 1].node.id);
+        }
+        break;
+      case "Enter":
+        if (ids.length && state.view.kind !== "trash") {
+          e.preventDefault();
+          void openBookmarks(ids);
+        }
+        break;
+      case "Escape":
+        if (state.selection.size || state.focusId) clearSelection();
+        else if (state.query) searchFor("");
+        break;
+      case "Delete":
+      case "Backspace":
+        if (ids.length) {
+          e.preventDefault();
+          if (state.view.kind === "trash") void deleteForeverConfirm(ids);
+          else trashWithUndo(ids);
+        }
+        break;
+      case "F2":
+      case "e":
+        if (ids.length === 1) {
+          e.preventDefault();
+          editTitle(ids[0]);
+        } else if (e.key === "F2" && state.view.kind === "collection") void renameCollection(state.view.id);
+        break;
+      case "f":
+        if (ids.length) setFavorite(ids, !ids.every((id) => getNode(id)?.favorite));
+        break;
+      case "t":
+        if (ids.length) {
+          e.preventDefault();
+          void tagDialog(ids);
+        }
+        break;
+      case "m":
+        if (ids.length) {
+          e.preventDefault();
+          moveDialog(ids.length, (f) => moveWithToast(ids, f));
+        }
+        break;
+      case "1":
+      case "2":
+      case "3":
+      case "4":
+        setLayout(LAYOUTS[Number(e.key) - 1].id);
+        break;
+    }
+  });
+
+  // Paste links anywhere (outside text fields) to save them.
+  document.addEventListener("paste", (e) => {
+    if (isEditable(e.target) || document.querySelector(".modal-backdrop")) return;
+    const text = e.clipboardData?.getData("text") ?? "";
+    const urls = text.split(/\s+/).filter(isWebUrl);
+    if (!urls.length) return;
+    e.preventDefault();
+    if (urls.length === 1) openAddDialog(currentFolderId(), urls[0]);
+    else quickAddUrls(urls, currentFolderId());
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tutorial hooks
+// ---------------------------------------------------------------------------
+
+function tutorialHooks(): TutorialHooks {
+  return {
+    isEmpty: () => state.lib.forest.length === 0,
+    loadSample: () => {
+      const parsed = parseNetscape(defaultBookmarksHtml);
+      if (!parsed.length) return;
+      importForest(parsed, "replace", "sample bookmarks");
+      notify();
+    },
+    startEmpty: () => notify(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Init
+// ---------------------------------------------------------------------------
+
+async function init(): Promise<void> {
+  buildShell();
+  applyAppearance();
+  bindSidebar();
+  bindItems();
+  bindToolbar();
+  bindKeyboard();
+  bindDragAndDrop();
+  bindExternalDrop();
+  subscribe(render);
+  setFileSyncHook(syncLinkedFile);
+
+  await loadLibrary();
+  // Fall back gracefully if the remembered view no longer exists.
+  if (state.view.kind === "collection" && !findById(state.lib.forest, state.view.id)) state.view = { kind: "all" };
+  if (state.view.kind === "tag" && !tagCounts(state.lib.forest).has(state.view.tag)) state.view = { kind: "all" };
   render();
 
-  // First run: greet with the tutorial wizard, but only on a genuinely empty
-  // library. A returning user who already has bookmarks gets onboarding marked
-  // as seen silently — no "start fresh" tour over their existing data.
+  window.addEventListener("beforeunload", () => void persistNow());
+
   if (shouldShowOnboarding()) {
-    if (isEmptyLibrary()) {
-      showTutorial(tutorialHooks());
-    } else {
-      markOnboardingSeen();
-    }
+    if (state.lib.forest.length === 0) showTutorial(tutorialHooks());
+    else markOnboardingSeen();
   }
 }
 
 if (typeof document !== "undefined") {
-  init();
+  void init();
 }

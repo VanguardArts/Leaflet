@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Leaflet",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "identifier": "com.vanguardarts.leaflet",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -13,12 +13,13 @@
     "windows": [
       {
         "label": "main",
-        "title": "Leaflet — Your little corner of the internet",
-        "width": 1240,
-        "height": 820,
-        "minWidth": 760,
-        "minHeight": 520,
-        "center": true
+        "title": "Leaflet \u2014 Your little corner of the internet",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 820,
+        "minHeight": 540,
+        "center": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -30,7 +31,7 @@
     "targets": "all",
     "category": "Utility",
     "shortDescription": "A free and open-source bookmark manager.",
-    "longDescription": "Leaflet — Your little corner of the internet. A native, FOSS bookmark manager with a tree editor, drag-and-drop, search, and Netscape HTML import/export.",
+    "longDescription": "Leaflet \u2014 Your little corner of the internet. A native, private, FOSS bookmark manager: nested collections, tags, notes, favorites, smart views, full-text search with operators, card/list/moodboard layouts, page previews, duplicate & broken-link finders, trash, undo, and import/export for browser HTML, Raindrop, Pocket, Pinboard, CSV, JSON and Markdown.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

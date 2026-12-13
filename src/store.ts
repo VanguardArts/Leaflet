@@ -1,0 +1,676 @@
+// Leaflet — application state, undoable mutations, and persistence.
+//
+// All changes to the library go through `mutate()`, which snapshots the
+// library for undo, runs the change, schedules a save, and notifies the UI.
+
+import type { Library, Node } from "./model";
+import {
+  allBookmarks,
+  cloneLibrary,
+  containsNode,
+  findById,
+  makeBookmark,
+  makeFolder,
+  makeId,
+  normalizeTag,
+  nowSeconds,
+  removeNode,
+  walk,
+} from "./model";
+import { parseQuery, type Term } from "./search";
+import { normalizeUrl } from "./urls";
+import type { SortMode, View } from "./views";
+import { LS_LEGACY_HTML, loadLibraryText, saveLibraryText } from "./backend";
+import { parseJson, reassignIds } from "./formats";
+import { parseNetscape } from "./parser";
+
+export type Layout = "list" | "cards" | "headlines" | "moodboard";
+export type DropPosition = "before" | "inside" | "after";
+
+export interface Settings {
+  /** Load favicons and cover images from the bookmarked sites. */
+  remoteImages: boolean;
+  /** Fetch title/description/cover automatically when adding a link. */
+  autoFetch: boolean;
+  /** Write the linked Netscape file automatically after every change. */
+  autoSyncFile: boolean;
+  /** Ask before moving a collection to the trash. */
+  confirmFolderDelete: boolean;
+  /** Days items stay in the trash before being purged (0 = forever). */
+  trashDays: number;
+}
+
+const SETTINGS_KEY = "leaflet.settings";
+const UI_KEY = "leaflet.ui";
+const LINKED_FILE_KEY = "leaflet.linkedFile";
+const UNDO_LIMIT = 100;
+
+const DEFAULT_SETTINGS: Settings = {
+  remoteImages: true,
+  autoFetch: true,
+  autoSyncFile: true,
+  confirmFolderDelete: true,
+  trashDays: 30,
+};
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+interface UiPrefs {
+  layout: Layout;
+  sort: SortMode;
+  includeNested: boolean;
+  sidebarWidth: number;
+  inspectorOpen: boolean;
+  expanded: string[];
+  view: View;
+}
+
+const uiPrefs = readJson<UiPrefs>(UI_KEY, {
+  layout: "list",
+  sort: "manual",
+  includeNested: false,
+  sidebarWidth: 260,
+  inspectorOpen: true,
+  expanded: [],
+  view: { kind: "all" },
+});
+
+export const state = {
+  lib: { forest: [], trash: [] } as Library,
+  view: uiPrefs.view as View,
+  query: "",
+  terms: [] as Term[],
+  sort: uiPrefs.sort,
+  layout: uiPrefs.layout,
+  includeNested: uiPrefs.includeNested,
+  inspectorOpen: uiPrefs.inspectorOpen,
+  sidebarWidth: uiPrefs.sidebarWidth,
+  expanded: new Set<string>(uiPrefs.expanded),
+  /** Selected item ids in the main pane. */
+  selection: new Set<string>(),
+  /** Item shown in the inspector. */
+  focusId: null as string | null,
+  /** Anchor for shift-click range selection. */
+  anchorId: null as string | null,
+  settings: readJson<Settings>(SETTINGS_KEY, DEFAULT_SETTINGS),
+  /** Netscape file the library is linked to (desktop only). */
+  linkedFile: localStorage.getItem(LINKED_FILE_KEY) as string | null,
+  /** True when the linked file is behind the library. */
+  fileDirty: false,
+  /** Last persistence error, shown in the status bar. */
+  saveError: null as string | null,
+};
+
+// ---------------------------------------------------------------------------
+// Subscriptions
+// ---------------------------------------------------------------------------
+
+type Listener = () => void;
+const listeners: Listener[] = [];
+export function subscribe(fn: Listener): void {
+  listeners.push(fn);
+}
+let notifyQueued = false;
+/** Re-render on the next frame (coalesces bursts of changes). */
+export function notify(): void {
+  if (notifyQueued) return;
+  notifyQueued = true;
+  requestAnimationFrame(() => {
+    notifyQueued = false;
+    for (const l of listeners) l();
+  });
+}
+
+export function saveUiPrefs(): void {
+  const prefs: UiPrefs = {
+    layout: state.layout,
+    sort: state.sort,
+    includeNested: state.includeNested,
+    sidebarWidth: state.sidebarWidth,
+    inspectorOpen: state.inspectorOpen,
+    expanded: [...state.expanded],
+    view: state.view,
+  };
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify(prefs));
+  } catch {
+    /* non-fatal */
+  }
+}
+
+export function saveSettings(): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  } catch {
+    /* non-fatal */
+  }
+}
+
+export function setLinkedFile(path: string | null): void {
+  state.linkedFile = path;
+  if (path) localStorage.setItem(LINKED_FILE_KEY, path);
+  else localStorage.removeItem(LINKED_FILE_KEY);
+}
+
+export function setQuery(q: string): void {
+  state.query = q;
+  state.terms = parseQuery(q);
+  notify();
+}
+
+// ---------------------------------------------------------------------------
+// Undo / redo
+// ---------------------------------------------------------------------------
+
+interface Snapshot {
+  lib: Library;
+  label: string;
+}
+const undoStack: Snapshot[] = [];
+const redoStack: Snapshot[] = [];
+
+export const canUndo = () => undoStack.length > 0;
+export const canRedo = () => redoStack.length > 0;
+export const undoLabel = () => undoStack[undoStack.length - 1]?.label;
+export const redoLabel = () => redoStack[redoStack.length - 1]?.label;
+
+/**
+ * Run an undoable change. Return `false` from `fn` to signal "nothing
+ * changed" (the snapshot is discarded).
+ */
+export function mutate(label: string, fn: (lib: Library) => void | boolean): boolean {
+  const before = cloneLibrary(state.lib);
+  const result = fn(state.lib);
+  if (result === false) return false;
+  undoStack.push({ lib: before, label });
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  redoStack.length = 0;
+  changed();
+  return true;
+}
+
+export function undo(): string | null {
+  const snap = undoStack.pop();
+  if (!snap) return null;
+  redoStack.push({ lib: cloneLibrary(state.lib), label: snap.label });
+  state.lib = snap.lib;
+  pruneSelection();
+  changed();
+  return snap.label;
+}
+
+export function redo(): string | null {
+  const snap = redoStack.pop();
+  if (!snap) return null;
+  undoStack.push({ lib: cloneLibrary(state.lib), label: snap.label });
+  state.lib = snap.lib;
+  pruneSelection();
+  changed();
+  return snap.label;
+}
+
+function pruneSelection(): void {
+  const exists = (id: string) => !!findById(state.lib.forest, id) || state.lib.trash.some((t) => t.node.id === id);
+  for (const id of [...state.selection]) if (!exists(id)) state.selection.delete(id);
+  if (state.focusId && !exists(state.focusId)) state.focusId = null;
+  if (state.view.kind === "collection" && !findById(state.lib.forest, state.view.id)) state.view = { kind: "all" };
+}
+
+// ---------------------------------------------------------------------------
+// Persistence
+// ---------------------------------------------------------------------------
+
+let saveTimer: number | undefined;
+let fileSyncHook: (() => Promise<void>) | null = null;
+
+/** Main wires the "write linked Netscape file" routine here. */
+export function setFileSyncHook(fn: () => Promise<void>): void {
+  fileSyncHook = fn;
+}
+
+function changed(): void {
+  state.fileDirty = !!state.linkedFile;
+  scheduleSave();
+  notify();
+}
+
+function scheduleSave(): void {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => void persistNow(), 400);
+}
+
+export async function persistNow(): Promise<void> {
+  window.clearTimeout(saveTimer);
+  try {
+    await saveLibraryText(JSON.stringify({ format: "leaflet-library", version: 1, ...state.lib }));
+    state.saveError = null;
+    if (state.linkedFile && state.settings.autoSyncFile && fileSyncHook) await fileSyncHook();
+  } catch (e) {
+    state.saveError = String(e);
+    console.error("Leaflet: save failed", e);
+  }
+  notify();
+}
+
+/** Load the library: JSON store first, then the legacy (≤0.3) HTML autosave. */
+export async function loadLibrary(): Promise<void> {
+  const text = await loadLibraryText();
+  if (text) {
+    const lib = parseJson(text);
+    if (lib) {
+      state.lib = lib;
+      purgeOldTrash();
+      return;
+    }
+  }
+  try {
+    const legacy = localStorage.getItem(LS_LEGACY_HTML);
+    if (legacy) {
+      state.lib = { forest: parseNetscape(legacy), trash: [] };
+      scheduleSave();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function purgeOldTrash(): void {
+  const days = state.settings.trashDays;
+  if (!days) return;
+  const cutoff = nowSeconds() - days * 86400;
+  state.lib.trash = state.lib.trash.filter((t) => t.deletedAt >= cutoff);
+}
+
+/** Replace the library wholesale (e.g. restore a backup). Undoable. */
+export function replaceLibrary(lib: Library, label: string): void {
+  mutate(label, (l) => {
+    l.forest = lib.forest;
+    l.trash = lib.trash;
+  });
+  state.selection.clear();
+  state.focusId = null;
+  pruneSelection();
+}
+
+// ---------------------------------------------------------------------------
+// Lookup helpers
+// ---------------------------------------------------------------------------
+
+export function getNode(id: string): Node | null {
+  return findById(state.lib.forest, id)?.node ?? state.lib.trash.find((t) => t.node.id === id)?.node ?? null;
+}
+
+export function isInTrash(id: string): boolean {
+  return state.lib.trash.some((t) => t.node.id === id);
+}
+
+/** Folder that new items should go into for the current view (null = root). */
+export function currentFolderId(): string | null {
+  return state.view.kind === "collection" ? state.view.id : null;
+}
+
+/** Find existing bookmarks with the same (normalized) URL. */
+export function findDuplicatesOf(url: string, exceptId?: string): { node: Node; path: Node[] }[] {
+  const key = normalizeUrl(url);
+  return allBookmarks(state.lib.forest).filter((i) => i.node.id !== exceptId && normalizeUrl(i.node.url) === key);
+}
+
+function folderChildren(lib: Library, folderId: string | null): Node[] {
+  if (!folderId) return lib.forest;
+  const f = findById(lib.forest, folderId);
+  return f && f.node.type === "folder" ? f.node.children : lib.forest;
+}
+
+// ---------------------------------------------------------------------------
+// Mutations
+// ---------------------------------------------------------------------------
+
+export interface BookmarkInput {
+  url: string;
+  title?: string;
+  note?: string;
+  tags?: string[];
+  favorite?: boolean;
+  excerpt?: string;
+  cover?: string;
+  icon?: string;
+}
+
+export function addBookmark(folderId: string | null, input: BookmarkInput, atTop = true): Node {
+  const b = makeBookmark(input.title?.trim() || input.url, input.url.trim());
+  if (input.note) b.note = input.note;
+  if (input.tags?.length) b.tags = input.tags;
+  if (input.favorite) b.favorite = true;
+  if (input.excerpt) b.excerpt = input.excerpt;
+  if (input.cover) b.cover = input.cover;
+  if (input.icon) b.icon = input.icon;
+  mutate("Add bookmark", (lib) => {
+    const arr = folderChildren(lib, folderId);
+    if (atTop) {
+      // New bookmarks go above existing bookmarks but below sub-collections.
+      const firstBookmark = arr.findIndex((n) => n.type === "bookmark");
+      arr.splice(firstBookmark < 0 ? arr.length : firstBookmark, 0, b);
+    } else arr.push(b);
+  });
+  return b;
+}
+
+export function addBookmarks(folderId: string | null, nodes: Node[], label = "Add bookmarks"): void {
+  if (!nodes.length) return;
+  mutate(label, (lib) => {
+    folderChildren(lib, folderId).push(...nodes);
+  });
+}
+
+export function addFolder(parentId: string | null, title = "New collection"): Node {
+  const f = makeFolder(title);
+  mutate("New collection", (lib) => {
+    const arr = folderChildren(lib, parentId);
+    // Collections are listed before loose bookmarks.
+    const firstBookmark = arr.findIndex((n) => n.type === "bookmark");
+    arr.splice(firstBookmark < 0 ? arr.length : firstBookmark, 0, f);
+  });
+  if (parentId) state.expanded.add(parentId);
+  return f;
+}
+
+export type NodePatch = Partial<Pick<Node, "title" | "url" | "note" | "tags" | "favorite" | "excerpt" | "cover" | "icon" | "color" | "broken" | "checkedAt" | "lastVisit">>;
+
+export function updateNode(id: string, patch: NodePatch, label = "Edit"): boolean {
+  return mutate(label, () => {
+    const node = getNode(id);
+    if (!node) return false;
+    let changedAny = false;
+    for (const [k, v] of Object.entries(patch) as [keyof NodePatch, any][]) {
+      const cur = node[k];
+      const same = Array.isArray(v) && Array.isArray(cur) ? v.join("\u0000") === cur.join("\u0000") : cur === v;
+      if (same) continue;
+      if (v === undefined || v === "" || (Array.isArray(v) && v.length === 0) || v === false) delete node[k];
+      else (node as any)[k] = v;
+      changedAny = true;
+    }
+    if (!changedAny) return false;
+    node.lastModified = nowSeconds();
+  });
+}
+
+/** Record a visit without creating an undo step. */
+export function touchVisit(id: string): void {
+  const node = getNode(id);
+  if (!node) return;
+  node.lastVisit = nowSeconds();
+  changed();
+}
+
+/** Apply a (non-undoable) metadata patch — used by background fetchers. */
+export function patchSilently(id: string, patch: NodePatch): void {
+  const node = getNode(id);
+  if (!node) return;
+  Object.assign(node, patch);
+  changed();
+}
+
+/** Move nodes to the trash (remembering where they came from). */
+export function trashNodes(ids: string[]): number {
+  let count = 0;
+  mutate(ids.length > 1 ? `Delete ${ids.length} items` : "Delete", (lib) => {
+    for (const id of ids) {
+      const found = findById(lib.forest, id);
+      if (!found) continue;
+      removeNode(lib.forest, id);
+      lib.trash.push({ node: found.node, parentId: found.parentNode?.id ?? null, deletedAt: nowSeconds() });
+      count++;
+    }
+    if (!count) return false;
+  });
+  for (const id of ids) state.selection.delete(id);
+  if (state.focusId && ids.includes(state.focusId)) state.focusId = null;
+  if (state.view.kind === "collection" && !findById(state.lib.forest, state.view.id)) state.view = { kind: "all" };
+  return count;
+}
+
+export function restoreFromTrash(ids: string[]): void {
+  mutate("Restore", (lib) => {
+    const set = new Set(ids);
+    const restoring = lib.trash.filter((t) => set.has(t.node.id));
+    if (!restoring.length) return false;
+    lib.trash = lib.trash.filter((t) => !set.has(t.node.id));
+    for (const t of restoring) folderChildren(lib, t.parentId && findById(lib.forest, t.parentId) ? t.parentId : null).push(t.node);
+  });
+  for (const id of ids) state.selection.delete(id);
+}
+
+export function deleteForever(ids: string[]): void {
+  mutate("Delete permanently", (lib) => {
+    const set = new Set(ids);
+    const before = lib.trash.length;
+    lib.trash = lib.trash.filter((t) => !set.has(t.node.id));
+    if (lib.trash.length === before) return false;
+  });
+  for (const id of ids) state.selection.delete(id);
+  if (state.focusId && ids.includes(state.focusId)) state.focusId = null;
+}
+
+export function emptyTrash(): void {
+  mutate("Empty trash", (lib) => {
+    if (!lib.trash.length) return false;
+    lib.trash = [];
+  });
+  state.selection.clear();
+  state.focusId = null;
+}
+
+/** Move nodes into a folder (null = root), appended at the end (or `index`). */
+export function moveInto(ids: string[], folderId: string | null, index?: number): number {
+  let moved = 0;
+  mutate(ids.length > 1 ? `Move ${ids.length} items` : "Move", (lib) => {
+    const target = folderId ? findById(lib.forest, folderId)?.node : null;
+    if (folderId && (!target || target.type !== "folder")) return false;
+    const nodes: Node[] = [];
+    for (const id of ids) {
+      if (id === folderId) continue;
+      const found = findById(lib.forest, id);
+      if (!found) continue;
+      if (target && found.node.type === "folder" && containsNode(found.node, target.id)) continue;
+      removeNode(lib.forest, id);
+      nodes.push(found.node);
+    }
+    if (!nodes.length) return false;
+    const arr = target ? target.children : lib.forest;
+    arr.splice(index ?? arr.length, 0, ...nodes);
+    moved = nodes.length;
+  });
+  if (folderId) state.expanded.add(folderId);
+  return moved;
+}
+
+/** Drag-and-drop placement relative to another node (tree semantics). */
+export function moveRelative(ids: string[], targetId: string, position: DropPosition): void {
+  mutate("Move", (lib) => {
+    const nodes: Node[] = [];
+    for (const id of ids) {
+      if (id === targetId) continue;
+      const found = findById(lib.forest, id);
+      if (!found) continue;
+      if (found.node.type === "folder" && containsNode(found.node, targetId)) continue;
+      removeNode(lib.forest, id);
+      nodes.push(found.node);
+    }
+    if (!nodes.length) return false;
+    const target = findById(lib.forest, targetId);
+    if (!target) {
+      lib.forest.push(...nodes);
+    } else if (position === "inside" && target.node.type === "folder") {
+      target.node.children.push(...nodes);
+      state.expanded.add(target.node.id);
+    } else {
+      const index = position === "before" ? target.index : target.index + 1;
+      target.parent.splice(index, 0, ...nodes);
+    }
+  });
+}
+
+export function setFavorite(ids: string[], value: boolean): void {
+  mutate(value ? "Add to favorites" : "Remove from favorites", () => {
+    let any = false;
+    for (const id of ids) {
+      const n = getNode(id);
+      if (!n || n.type !== "bookmark" || !!n.favorite === value) continue;
+      if (value) n.favorite = true;
+      else delete n.favorite;
+      any = true;
+    }
+    return any;
+  });
+}
+
+export function addTagsTo(ids: string[], tags: string[]): void {
+  mutate("Add tags", () => {
+    let any = false;
+    for (const id of ids) {
+      const n = getNode(id);
+      if (!n || n.type !== "bookmark") continue;
+      const cur = n.tags ?? [];
+      const next = [...cur, ...tags.filter((t) => !cur.includes(t))];
+      if (next.length !== cur.length) {
+        n.tags = next;
+        any = true;
+      }
+    }
+    return any;
+  });
+}
+
+export function removeTagFrom(ids: string[], tag: string): void {
+  mutate("Remove tag", () => {
+    let any = false;
+    for (const id of ids) {
+      const n = getNode(id);
+      if (!n?.tags?.includes(tag)) continue;
+      n.tags = n.tags.filter((t) => t !== tag);
+      if (!n.tags.length) delete n.tags;
+      any = true;
+    }
+    return any;
+  });
+}
+
+/** Rename a tag everywhere (merging into an existing tag if needed). */
+export function renameTag(from: string, toRaw: string): void {
+  const to = normalizeTag(toRaw);
+  if (!to || to === from) return;
+  mutate(`Rename #${from}`, (lib) => {
+    let any = false;
+    walk(lib.forest, (n) => {
+      if (!n.tags?.includes(from)) return;
+      n.tags = [...new Set(n.tags.map((t) => (t === from ? to : t)))];
+      any = true;
+    });
+    return any;
+  });
+  if (state.view.kind === "tag" && state.view.tag === from) state.view = { kind: "tag", tag: to };
+}
+
+export function deleteTag(tag: string): void {
+  mutate(`Delete #${tag}`, (lib) => {
+    let any = false;
+    walk(lib.forest, (n) => {
+      if (!n.tags?.includes(tag)) return;
+      n.tags = n.tags.filter((t) => t !== tag);
+      if (!n.tags.length) delete n.tags;
+      any = true;
+    });
+    return any;
+  });
+  if (state.view.kind === "tag" && state.view.tag === tag) state.view = { kind: "all" };
+}
+
+/**
+ * Merge duplicate bookmarks: for each normalized URL keep the oldest copy,
+ * fold in the others' tags / notes / favorite flag, and trash the rest.
+ * Returns the number of bookmarks removed.
+ */
+export function mergeDuplicates(): number {
+  let removed = 0;
+  mutate("Merge duplicates", (lib) => {
+    const groups = new Map<string, { node: Node; parentId: string | null }[]>();
+    const visit = (nodes: Node[], parentId: string | null) => {
+      for (const n of nodes) {
+        if (n.type === "folder") visit(n.children, n.id);
+        else {
+          const k = normalizeUrl(n.url);
+          const g = groups.get(k) ?? [];
+          g.push({ node: n, parentId });
+          groups.set(k, g);
+        }
+      }
+    };
+    visit(lib.forest, null);
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      group.sort((a, b) => (a.node.addDate ?? Infinity) - (b.node.addDate ?? Infinity));
+      const keep = group[0].node;
+      for (const { node, parentId } of group.slice(1)) {
+        if (node.tags?.length) keep.tags = [...new Set([...(keep.tags ?? []), ...node.tags])];
+        if (node.note && node.note !== keep.note) keep.note = keep.note ? `${keep.note}\n\n${node.note}` : node.note;
+        if (node.favorite) keep.favorite = true;
+        for (const k of ["excerpt", "cover", "icon"] as const) if (!keep[k] && node[k]) keep[k] = node[k];
+        removeNode(lib.forest, node.id);
+        lib.trash.push({ node, parentId, deletedAt: nowSeconds() });
+        removed++;
+      }
+    }
+    if (!removed) return false;
+  });
+  return removed;
+}
+
+/** Sort a folder's direct children (collections first). */
+export function sortFolder(folderId: string | null, mode: "title" | "newest" | "domain"): void {
+  mutate("Sort collection", (lib) => {
+    const arr = folderChildren(lib, folderId);
+    const key = (n: Node) => n.title.toLocaleLowerCase();
+    arr.sort((a, b) => {
+      if (a.type !== b.type) return a.type === "folder" ? -1 : 1;
+      if (mode === "newest") return (b.addDate ?? 0) - (a.addDate ?? 0);
+      if (mode === "domain") return (a.url || "").localeCompare(b.url || "") || key(a).localeCompare(key(b));
+      return key(a).localeCompare(key(b));
+    });
+  });
+}
+
+/**
+ * Import a forest. "merge" places it inside a new collection named after the
+ * source; "replace" swaps the whole library (undoable).
+ */
+export function importForest(forest: Node[], mode: "merge" | "replace" | "here", sourceName: string): void {
+  reassignIds(forest, makeId);
+  if (mode === "replace") {
+    mutate(`Open ${sourceName}`, (lib) => {
+      lib.forest = forest;
+    });
+    state.selection.clear();
+    state.focusId = null;
+    state.view = { kind: "all" };
+    state.expanded = new Set(forest.filter((n) => n.type === "folder").map((n) => n.id));
+    return;
+  }
+  if (mode === "here") {
+    addBookmarks(currentFolderId(), forest, `Import ${sourceName}`);
+    return;
+  }
+  const folder = makeFolder(sourceName);
+  folder.children = forest;
+  mutate(`Import ${sourceName}`, (lib) => {
+    lib.forest.push(folder);
+  });
+  state.expanded.add(folder.id);
+  state.view = { kind: "collection", id: folder.id };
+}
