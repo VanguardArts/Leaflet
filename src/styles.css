@@ -2519,3 +2519,20 @@ body.drop-hover .main-pane {
     display: none;
   }
 }
+
+/* Updates */
+#btn-update[hidden] {
+  display: none;
+}
+.update-notes {
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 12px 0;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  color: var(--text-dim);
+  background: var(--bg-raised);
+  border-radius: 8px;
+}

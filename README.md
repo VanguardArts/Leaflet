@@ -67,6 +67,28 @@ Settings → Privacy & Security).
 
 Prefer to build it yourself? See [Getting started](#-getting-started).
 
+`amd64`, `x64` and `x86_64` all mean a 64-bit Intel or AMD processor.
+
+---
+
+## 🔄 Updates
+
+Leaflet 0.5.0 and later can update itself. Choose how in **Settings → Updates**:
+
+| Mode | What it does |
+| --- | --- |
+| **Manual** (default) | Checks only when you press **Check for updates** |
+| **Automatic** | Checks GitHub shortly after launch and every six hours, downloads new versions, and restarts to install them once Leaflet has been idle for two minutes |
+| **Off** | Never checks |
+
+Every update is verified against Leaflet's signing key before it is installed,
+and your library is saved first. The `.deb` and `.rpm` versions need your
+password to install, so Automatic downloads the update and then waits for you to
+press **Update**.
+
+Using 0.4.0 or earlier? Those versions have no updater, so install 0.5.0 by hand
+once. Your bookmarks are kept.
+
 ---
 
 ## 🗑️ Uninstall
@@ -167,6 +189,9 @@ your platform. This **permanently removes your library and its backups**. A
   Leaflet JSON, Raindrop-compatible CSV, or Markdown.
 - **Linked file sync**: open a `bookmarks.html` and Leaflet updates it after
   every change, so it stays a plain file you own.
+
+**Stay current**
+- **Built-in updates**: automatic, manual or off, signed and verified.
 
 **Feel**
 - Dark & light themes, 7 accent palettes, a guided first-run tour, and
@@ -284,8 +309,10 @@ npm run tauri dev
 ### Build a release binary
 
 ```bash
-npm run tauri build
+npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 ```
+
+The option skips signed update files, which need the maintainers' key.
 
 Installers/bundles for your platform are written to `src-tauri/target/release/bundle/`.
 
@@ -299,8 +326,9 @@ Installers/bundles for your platform are written to `src-tauri/target/release/bu
 - **Hand-built CSS design system** — no UI framework; a small, auditable,
   dependency-light codebase
 - **No telemetry, no accounts, no cloud.** Your library never leaves your
-  machine. The only network requests go to the sites you bookmark (page
-  previews, favicons and link checks), and you can switch them off in Settings.
+  machine. Network requests go only to the sites you bookmark (page previews,
+  favicons and link checks) and to GitHub when checking for updates, which is
+  manual unless you choose otherwise. Both can be switched off in Settings.
 - **Rust backend** (`reqwest` + rustls) for metadata fetching, link checking
   and crash-safe storage
 - **Vitest** for the parser, formats, search, views and store

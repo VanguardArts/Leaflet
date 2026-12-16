@@ -64,6 +64,8 @@ src/
   backend.ts   — Tauri command bridge (storage, metadata, link checks) + fallbacks
   actions.ts   — user-level actions (open, enrich, check links, files)
   dialogs.ts   — add / move / export / settings / command palette / help dialogs
+  updater.ts   — update modes and flow (pure, tested)
+  updates-ui.ts — connects the updater to Tauri, the toolbar and Settings
   ui.ts        — tiny DOM helpers: h(), toasts, modals, menus
   icons.ts     — inline SVG icons
   main.ts      — controller: shell, sidebar, item views, inspector, DnD, keyboard
@@ -75,6 +77,27 @@ src-tauri/src/
   storage.rs   — load/save library.json atomically, daily backups
 tests/         — Vitest suites (run with `npm test`)
 ```
+
+## Releases and the updater signing key
+
+Set the new version in `package.json`, `package-lock.json`,
+`src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`,
+add a `CHANGELOG.md` entry, merge, then push a `vX.Y.Z` tag. CI builds every
+platform into a draft and publishes it once all installers and the signed
+`latest.json` are present.
+
+Updates are signed. The public key is `plugins.updater.pubkey` in
+`src-tauri/tauri.conf.json`; the private key is the `TAURI_SIGNING_PRIVATE_KEY`
+repository secret, and the maintainer keeps an offline copy. **If that key is
+lost, installed copies can never be updated automatically again.** Never commit
+it.
+
+`npm run tauri build` needs the key. To build without it:
+
+```bash
+npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+```
+
 ## Style and conventions
 
 - **TypeScript is strict.** `npm run check` (type-check + tests) and

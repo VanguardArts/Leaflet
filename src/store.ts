@@ -23,6 +23,7 @@ import type { SortMode, View } from "./views";
 import { LS_LEGACY_HTML, loadLibraryText, saveLibraryText } from "./backend";
 import { parseJson, reassignIds } from "./formats";
 import { parseNetscape } from "./parser";
+import type { UpdateMode } from "./updater";
 
 export type Layout = "list" | "cards" | "headlines" | "moodboard";
 export type DropPosition = "before" | "inside" | "after";
@@ -38,6 +39,8 @@ export interface Settings {
   confirmFolderDelete: boolean;
   /** Days items stay in the trash before being purged (0 = forever). */
   trashDays: number;
+  /** How the desktop app updates itself. Opt-in: manual by default. */
+  updateMode: UpdateMode;
 }
 
 const SETTINGS_KEY = "leaflet.settings";
@@ -51,6 +54,7 @@ const DEFAULT_SETTINGS: Settings = {
   autoSyncFile: true,
   confirmFolderDelete: true,
   trashDays: 30,
+  updateMode: "manual",
 };
 
 function readJson<T>(key: string, fallback: T): T {
