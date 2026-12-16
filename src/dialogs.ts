@@ -1,6 +1,7 @@
 // Leaflet — dialogs: add bookmark, move, export, settings, command palette,
 // keyboard shortcuts and search help.
 
+import { updateSettings } from "./updates-ui";
 import type { Node } from "./model";
 import { parseTags, tagCounts, walk } from "./model";
 import { dataDir, fetchMeta, isTauri, listBackups, readBackup } from "./backend";
@@ -244,7 +245,8 @@ export interface AppearanceHooks {
 }
 
 export async function settingsDialog(appearance: AppearanceHooks): Promise<void> {
-  const m = openModal("Settings", { wide: true });
+  const updates = updateSettings();
+  const m = openModal("Settings", { wide: true, onClose: updates.dispose });
   const s = state.settings;
   const toggle = (label: string, desc: string, key: "remoteImages" | "autoFetch" | "autoSyncFile" | "confirmFolderDelete") => {
     const input = h("input", { type: "checkbox", checked: s[key] });
@@ -293,6 +295,7 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
     toggle("Keep the linked bookmarks file in sync", "When a Netscape HTML file is linked (File → Open & link), write every change back to it.", "autoSyncFile"),
     toggle("Confirm before deleting a collection", "Deleted items always go to the trash first.", "confirmFolderDelete"),
     h("label.field.inline", {}, h("span.field-label", { textContent: "Empty trash items older than" }), trashDays),
+    ...updates.nodes,
   );
 
   if (state.linkedFile) {

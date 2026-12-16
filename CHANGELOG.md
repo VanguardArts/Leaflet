@@ -4,6 +4,29 @@ All notable changes to Leaflet are documented here. This project follows
 [Semantic Versioning](https://semver.org) and the spirit of
 [Keep a Changelog](https://keepachangelog.com).
 
+## [0.5.0] - 2026-12-16
+
+### Added
+- **In-app updates** with three modes in Settings → Updates: **Automatic**,
+  **Manual** (the default) and **Off**. Updates come from GitHub Releases and are
+  verified against Leaflet's signing key. Your library is saved before
+  installing, and an automatic restart waits until Leaflet has been idle for two
+  minutes with no dialog open.
+- **Update** button in the toolbar when a new version is available, and **Check
+  for updates** in the command palette.
+
+### Changed
+- Credits now name Vanguard Arts SRL.
+- Releases are published only once every platform's installers are ready.
+
+### Fixed
+- The README's uninstall notes now warn that the data folder holds your library
+  and its backups.
+
+### Upgrading
+- Versions before 0.5.0 have no updater. Install this one by hand; later versions
+  can update themselves.
+
 ## [0.4.0] - 2026-12-13
 
 A ground-up rework into a full-featured, Raindrop-style bookmark manager.

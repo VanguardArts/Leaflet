@@ -10,8 +10,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm
@@ -34,16 +34,39 @@ jobs:
           cargo check --manifest-path src-tauri/Cargo.toml
           cargo test --manifest-path src-tauri/Cargo.toml
 
-  # Cross-platform release: builds native installers for Linux, Windows, and
-  # macOS (Apple Silicon + Intel) and uploads them all to a single GitHub
-  # Release for the pushed tag. Each matrix leg uploads to the release for
-  # `github.ref_name`; fail-fast is off so one platform's failure doesn't
-  # block the others.
-  release:
+  # Releases are built into a draft and published only when every platform has
+  # its installers and a signed entry in latest.json, which the in-app updater
+  # reads from releases/latest/download/. Users never see a partial release.
+  draft:
     needs: test
     if: startsWith(github.ref, 'refs/tags/')
-    # The release step creates a GitHub Release and uploads assets, so the
-    # GITHUB_TOKEN needs write access to the repository contents.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check that the tag matches the app version
+        run: test "v$(jq -r .version src-tauri/tauri.conf.json)" = "$GITHUB_REF_NAME"
+      - name: Create a draft release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          {
+            awk -v v="$version" '/^## \[/{p=index($0,"["v"]")} p && !/^## \[/' CHANGELOG.md
+            sed "s/{{TAG}}/$GITHUB_REF_NAME/g" .github/release-notes.md
+          } > notes.md
+          id=$(jq -n --arg tag "$GITHUB_REF_NAME" --rawfile body notes.md \
+            '{tag_name: $tag, name: "Leaflet \($tag)", body: $body, draft: true}' |
+            gh api "repos/$GITHUB_REPOSITORY/releases" --input - --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: draft
+    # Uploads the installers to the draft release.
     permissions:
       contents: write
     strategy:
@@ -64,8 +87,8 @@ jobs:
             args: "--target x86_64-apple-darwin"
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
           cache: npm
@@ -83,36 +106,47 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - name: Install frontend dependencies
         run: npm ci
-      - name: Build and publish release
+      - name: Build and upload installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater files. The public half is in tauri.conf.json
+          # (plugins.updater.pubkey); see CONTRIBUTING.md.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
+          releaseId: ${{ needs.draft.outputs.id }}
           tagName: ${{ github.ref_name }}
-          releaseName: "Leaflet ${{ github.ref_name }}"
+          releaseDraft: true
+          includeUpdaterJson: true
+          # Shown in the app's update dialog.
+          releaseBody: "What's new: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
           args: ${{ matrix.args }}
-          releaseBody: |
-            ## Install Leaflet ${{ github.ref_name }}
 
-            Download the installer for your platform from the assets below.
-
-            ### 🪟 Windows
-            - **`.msi`** (installer) or **`-setup.exe` (NSIS)** — run it. Windows
-              SmartScreen may warn because the app is unsigned; click
-              **More info → Run anyway**.
-
-            ### 🍎 macOS
-            - **`.dmg`** — `aarch64` for Apple Silicon (M1/M2/M3/M4), `x86_64` for
-              Intel. Gatekeeper may warn because the app is unsigned; right-click →
-              **Open**, or allow it under **System Settings → Privacy & Security**.
-
-            ### 🐧 Linux
-            - **`.AppImage`** — distro-agnostic; download, `chmod +x`, then run.
-            - **`.deb`** — Debian / Ubuntu / Mint: `sudo apt install ./Leaflet_*_amd64.deb`
-            - **`.rpm`** — Fedora / RHEL / openSUSE: `sudo dnf install ./Leaflet-*.x86_64.rpm`
-
-            **Usage** — see the [README](https://github.com/VanguardArts/Leaflet#readme).
-            **What's new** — see the [CHANGELOG](https://github.com/VanguardArts/Leaflet/blob/main/CHANGELOG.md).
-
-            Leaflet is free and open source ([GPL-3.0-or-later](https://github.com/VanguardArts/Leaflet/blob/main/LICENSE)). If it is useful to you, consider [sponsoring](https://github.com/sponsors/VanguardArts).
-          releaseDraft: false
+  publish:
+    needs: [draft, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE: repos/${{ github.repository }}/releases/${{ needs.draft.outputs.id }}
+    steps:
+      - name: Check installers and update manifest
+        run: |
+          gh api "$RELEASE" > release.json
+          jq -r '.assets[].name' release.json | sort | tee names.txt
+          for ext in .msi -setup.exe _aarch64.dmg _x64.dmg .AppImage .deb .rpm; do
+            grep -q -- "$ext\$" names.txt || { echo "::error::no $ext file"; exit 1; }
+          done
+          asset=$(jq -r '.assets[] | select(.name == "latest.json") | .id' release.json)
+          gh api -H "Accept: application/octet-stream" \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > latest.json
+          jq '{version, platforms: (.platforms | map_values(.url))}' latest.json
+          jq -e --arg tag "$GITHUB_REF_NAME" '
+            (.version == ($tag | ltrimstr("v"))) and
+            (["linux-x86_64", "windows-x86_64", "darwin-aarch64", "darwin-x86_64"] - (.platforms | keys) == []) and
+            ([.platforms[] | (.signature | length > 0) and (.url | contains("/download/\($tag)/"))] | all)
+          ' latest.json
+      - name: Publish the release
+        run: gh api -X PATCH "$RELEASE" -F draft=false -f make_latest=true --jq .html_url

@@ -95,6 +95,7 @@ import { detectKind, domainOf, faviconUrl, isWebUrl } from "./urls";
 import { isTauri } from "./backend";
 import * as I from "./icons";
 import { confirmDialog, esc, formatDate, formatDateTime, h, highlight, promptDialog, relativeTime, showMenu, showMenuAt, toast, type MenuEntry } from "./ui";
+import { checkForUpdates, initUpdates, updateDialog } from "./updates-ui";
 import { markOnboardingSeen, shouldShowOnboarding, showTutorial, type TutorialHooks } from "./tutorial";
 import defaultBookmarksHtml from "./assets/default-bookmarks.html?raw";
 import { parseNetscape } from "./parser";
@@ -201,6 +202,7 @@ function buildShell(): void {
         <button id="btn-search-clear" class="search-clear" type="button" title="Clear search" hidden>${I.ICON_X}</button>
       </div>
       <div class="toolbar-actions">
+        <button id="btn-update" class="btn primary" hidden>${I.ICON_REFRESH}<span>Update</span></button>
         <button id="btn-add" class="btn primary" title="Add bookmark (Ctrl+N)">${I.ICON_PLUS}<span>Add</span></button>
         <span class="sep"></span>
         <button id="btn-undo" class="btn icon-btn" title="Undo (Ctrl+Z)">${I.ICON_UNDO}</button>
@@ -230,7 +232,7 @@ function buildShell(): void {
     </main>
 
     <footer class="statusbar">
-      <span class="brand-mark">Leaflet · Vanguard Arts Software</span>
+      <span class="brand-mark">Leaflet · Vanguard Arts SRL</span>
       <span id="stats"></span>
       <span id="file-status" class="file-status"></span>
       <span id="save-status" class="dirty-indicator"></span>
@@ -1658,6 +1660,7 @@ function bindToolbar(): void {
   on("#btn-tools", (e) => showMenuAt(e.currentTarget as HTMLElement, toolsMenu()));
   on("#btn-palette", () => openPalette());
   on("#btn-theme", () => setTheme(theme === "dark" ? "light" : "dark"));
+  on("#btn-update", () => updateDialog());
   on("#btn-settings", () => void settingsDialog(appearanceHooks));
   on("#btn-help", (e) =>
     showMenuAt(e.currentTarget as HTMLElement, [
@@ -1745,6 +1748,7 @@ function openPalette(): void {
       { group: "Actions", label: "Fetch missing page details", icon: I.ICON_REFRESH, keywords: "metadata covers titles", run: () => void refreshMetadata(idsMissingMetadata(), false) },
       { group: "Actions", label: "Merge duplicate links", icon: I.ICON_DUPES, run: () => mergeDuplicates() },
       { group: "Actions", label: `Switch to ${theme === "dark" ? "light" : "dark"} theme`, icon: theme === "dark" ? I.ICON_SUN : I.ICON_MOON, run: () => setTheme(theme === "dark" ? "light" : "dark") },
+      { group: "Actions", label: "Check for updates", icon: I.ICON_REFRESH, keywords: "upgrade version new release", run: () => void checkForUpdates() },
       { group: "Actions", label: "Settings", icon: I.ICON_SETTINGS, hint: "Ctrl+,", run: () => void settingsDialog(appearanceHooks) },
       { group: "Actions", label: "Keyboard shortcuts", icon: I.ICON_COMMAND, run: () => shortcutsDialog() },
       { group: "Actions", label: "Take the tour", icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
@@ -1938,6 +1942,7 @@ async function init(): Promise<void> {
   render();
 
   window.addEventListener("beforeunload", () => void persistNow());
+  initUpdates();
 
   if (shouldShowOnboarding()) {
     if (state.lib.forest.length === 0) showTutorial(tutorialHooks());
