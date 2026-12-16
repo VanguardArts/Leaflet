@@ -25,7 +25,7 @@ The name is deliberate: a *leaflet* is both a small leaf and a small printed
 publication — and it lends itself to a tree. Everything you save is a little
 leaf on your own tree of the internet.
 
-> Built by **[Vanguard Arts Software](https://github.com/VanguardArts)**.
+> Built by **[Vanguard Arts SRL](https://vanguardarts.vip/)**.
 
 ---
 
@@ -71,36 +71,46 @@ Prefer to build it yourself? See [Getting started](#-getting-started).
 
 ## 🗑️ Uninstall
 
+> ⚠️ **Export your bookmarks before deleting Leaflet's data folder.** Since
+> 0.4.0 that folder holds your bookmark library (`library.json`) **and** all of
+> its daily backups, not just settings. Use **Export**
+> (<kbd>Ctrl</kbd>+<kbd>E</kbd>) and save the file somewhere else first.
+
+Removing the app and deleting its data are separate steps. If you might
+reinstall Leaflet, leave the data folder alone.
+
 ### 🪟 Windows
 
-Uninstall from **Settings → Apps → Installed apps** (select *Leaflet*), or run
-the MSI / `-setup.exe` uninstaller. To also remove saved settings, delete
-`%APPDATA%\com.vanguardarts.leaflet`.
+Uninstall from **Settings → Apps → Installed apps** (select *Leaflet*). If the
+uninstaller offers to delete application data, leave that unticked to keep your
+bookmarks.
+
+Data folder: `%APPDATA%\com.vanguardarts.leaflet`
 
 ### 🍎 macOS
 
-Drag **Leaflet** out of **Applications** to the Trash. To also remove its
-data, delete `~/Library/Application Support/com.vanguardarts.leaflet`.
+Drag **Leaflet** out of **Applications** to the Trash.
+
+Data folder: `~/Library/Application Support/com.vanguardarts.leaflet`
 
 ### 🐧 Linux
 
 | Package | Uninstall |
 | --- | --- |
-| AppImage | delete the `.AppImage` file (self-contained — nothing is installed) |
+| AppImage | delete the `.AppImage` file |
 | Debian / Ubuntu / Mint (`.deb`) | `sudo apt remove leaflet` |
 | Fedora / RHEL / openSUSE (`.rpm`) | `sudo dnf remove leaflet` |
 
-Saved settings live under `~/.local/share/com.vanguardarts.leaflet` and are
-**not** removed by `apt`/`dnf`; delete that folder to clear them:
+Data folder: `~/.local/share/com.vanguardarts.leaflet` (not removed by
+`apt` / `dnf`)
 
-```bash
-rm -rf ~/.local/share/com.vanguardarts.leaflet
-```
+### Deleting your data
 
-> Leaflet never deletes your bookmarks file on uninstall. Your links live in
-> the Netscape HTML file *you* chose, so uninstalling the app leaves them
-> untouched.
+Once you have exported anything you want to keep, delete the data folder for
+your platform. This **permanently removes your library and its backups**. A
+`bookmarks.html` file you exported or linked elsewhere is not affected.
 
+---
 
 ## ✨ Features
 
@@ -207,20 +217,28 @@ rm -rf ~/.local/share/com.vanguardarts.leaflet
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/hero-light.png" alt="Leaflet — light theme" /></td>
-    <td><img src="docs/screenshots/accent-ocean-dark.png" alt="Leaflet — Ocean accent, dark" /></td>
+    <td><img src="docs/screenshots/search.png" alt="Leaflet — Search with operators" /></td>
+    <td><img src="docs/screenshots/command-palette.png" alt="Leaflet — Command palette" /></td>
   </tr>
   <tr>
+    <td align="center"><sub>Search operators, with details on the right</sub></td>
+    <td align="center"><sub>Command palette (Ctrl+K)</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/cards-dark.png" alt="Leaflet — Cards layout" /></td>
+    <td><img src="docs/screenshots/hero-light.png" alt="Leaflet — Light theme" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Cards layout, before preview images are fetched</sub></td>
     <td align="center"><sub>Light theme</sub></td>
-    <td align="center"><sub>Ocean accent (dark) — one of 7 palettes</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/tour-choice.png" alt="First-run tour — choose your start" /></td>
-    <td><img src="docs/screenshots/empty-state.png" alt="Leaflet — clean empty library" /></td>
+    <td><img src="docs/screenshots/accent-ocean-dark.png" alt="Leaflet — Ocean accent, dark" /></td>
+    <td><img src="docs/screenshots/tour-choice.png" alt="Leaflet — First-run tour" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>First-run tour — optional sample data</sub></td>
-    <td align="center"><sub>A clean, empty start</sub></td>
+    <td align="center"><sub>Ocean accent (dark), one of 7 palettes</sub></td>
+    <td align="center"><sub>First-run tour with optional sample data</sub></td>
   </tr>
 </table>
 
@@ -345,7 +363,7 @@ Every bit helps keep a small independent studio making friendly, open tools.
 
 ## 📄 License
 
-[GPL-3.0-or-later](LICENSE) © [Vanguard Arts Software](https://github.com/VanguardArts).
+[GPL-3.0-or-later](LICENSE) © 2026 [Vanguard Arts SRL](https://vanguardarts.vip/).
 
 Leaflet is free software: you can redistribute and/or modify it under the terms
 of the GNU General Public License as published by the Free Software Foundation,
@@ -354,5 +372,7 @@ Derivative works must remain open under the same license.
 
 ## Vanguard Arts
 
+Leaflet is made by **Vanguard Arts SRL**.
+
 - **Website:** https://vanguardarts.vip/
-- **Support:** [https://vanguardarts.vip/contact](https://vanguardarts.vip/contact)
+- **Contact and support:** https://vanguardarts.vip/contact
