@@ -4,7 +4,7 @@ All notable changes to Leaflet are documented here. This project follows
 [Semantic Versioning](https://semver.org) and the spirit of
 [Keep a Changelog](https://keepachangelog.com).
 
-## [0.5.0] - 2026-12-16
+## [0.5.0] - 2026-12-17
 
 ### Added
 - **In-app updates** with three modes in Settings → Updates: **Automatic**,
