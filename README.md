@@ -25,7 +25,7 @@ The name is deliberate: a *leaflet* is both a small leaf and a small printed
 publication — and it lends itself to a tree. Everything you save is a little
 leaf on your own tree of the internet.
 
-> Built by **[Vanguard Arts Software](https://github.com/VanguardArts)**.
+> Built by **[Vanguard Arts SRL](https://vanguardarts.vip/)**.
 
 ---
 
@@ -363,7 +363,7 @@ Every bit helps keep a small independent studio making friendly, open tools.
 
 ## 📄 License
 
-[GPL-3.0-or-later](LICENSE) © [Vanguard Arts Software](https://github.com/VanguardArts).
+[GPL-3.0-or-later](LICENSE) © 2026 [Vanguard Arts SRL](https://vanguardarts.vip/).
 
 Leaflet is free software: you can redistribute and/or modify it under the terms
 of the GNU General Public License as published by the Free Software Foundation,
@@ -372,5 +372,7 @@ Derivative works must remain open under the same license.
 
 ## Vanguard Arts
 
+Leaflet is made by **Vanguard Arts SRL**.
+
 - **Website:** https://vanguardarts.vip/
-- **Support:** [https://vanguardarts.vip/contact](https://vanguardarts.vip/contact)
+- **Contact and support:** https://vanguardarts.vip/contact
