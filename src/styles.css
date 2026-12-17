@@ -22,6 +22,7 @@
 /* ---- Dark (default) ---- */
 :root,
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #0f1410;
   --bg: color-mix(in srgb, #0d0d0d 84%, var(--accent) 16%);
   --bg-elev: #151c16;
@@ -50,6 +51,7 @@
 
 /* ---- Light ---- */
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg: #ddefd1;
   --bg: color-mix(in srgb, #ffffff 70%, var(--accent) 30%);
   --bg-elev: #edf5e5;
@@ -1637,7 +1639,7 @@ mark {
   stroke-width: 3;
 }
 .item:hover .check,
-.items:has(.item.selected + .item.selected, .item.selected ~ .item.selected) .check {
+.items.multi .check {
   display: inline-flex;
 }
 .item.selected .check {
@@ -2535,4 +2537,243 @@ body.drop-hover .main-pane {
   color: var(--text-dim);
   background: var(--bg-raised);
   border-radius: 8px;
+}
+
+/* ---- Rows are grouped in blocks; blocks off screen are empty ---- */
+.chunk {
+  contain: layout style;
+}
+.layout-list .chunk + .chunk {
+  margin-top: 1px;
+}
+
+/* ---- Badges for highlights, reminders and saved copies ---- */
+.badge:not(.danger) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 3px;
+  color: var(--text-faint);
+}
+.badge svg {
+  width: 13px;
+  height: 13px;
+}
+.badge.due {
+  color: var(--accent-strong);
+}
+
+/* ---- Sidebar additions ---- */
+.tag-twisty .twisty {
+  display: inline-flex;
+  transition: transform 0.12s var(--ease);
+}
+.tag-twisty .twisty.open {
+  transform: rotate(90deg);
+}
+.emoji {
+  font-size: 14px;
+  line-height: 1;
+}
+.emoji-input {
+  max-width: 90px;
+}
+
+/* ---- Highlights ---- */
+:root {
+  --hl-yellow: #f5c518;
+  --hl-green: #57c04a;
+  --hl-blue: #4ea1f7;
+  --hl-pink: #f06fa8;
+  --hl-purple: #a77bf3;
+}
+.hl-dot {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  cursor: pointer;
+}
+.hl-dot.on {
+  box-shadow: 0 0 0 2px var(--text-dim);
+}
+.hl-dot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.hl-dot.hl-yellow { background-color: var(--hl-yellow); }
+.hl-dot.hl-green { background-color: var(--hl-green); }
+.hl-dot.hl-blue { background-color: var(--hl-blue); }
+.hl-dot.hl-pink { background-color: var(--hl-pink); }
+.hl-dot.hl-purple { background-color: var(--hl-purple); }
+mark.hl {
+  color: inherit;
+  border-radius: 2px;
+}
+mark.hl-yellow { background: color-mix(in srgb, var(--hl-yellow) 42%, transparent); }
+mark.hl-green { background: color-mix(in srgb, var(--hl-green) 42%, transparent); }
+mark.hl-blue { background: color-mix(in srgb, var(--hl-blue) 42%, transparent); }
+mark.hl-pink { background: color-mix(in srgb, var(--hl-pink) 42%, transparent); }
+mark.hl-purple { background: color-mix(in srgb, var(--hl-purple) 42%, transparent); }
+.hl-card {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border-left: 3px solid var(--hl-yellow);
+  margin-bottom: 6px;
+}
+.hl-card.hl-edge-green { border-left-color: var(--hl-green); }
+.hl-card.hl-edge-blue { border-left-color: var(--hl-blue); }
+.hl-card.hl-edge-pink { border-left-color: var(--hl-pink); }
+.hl-card.hl-edge-purple { border-left-color: var(--hl-purple); }
+.hl-card blockquote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+  user-select: text;
+}
+.hl-card .hl-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+}
+.hl-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+}
+.hl-actions .hl-dot {
+  width: 15px;
+  height: 15px;
+}
+.hl-actions .spacer {
+  flex: 1;
+}
+
+/* ---- Reader ---- */
+.modal-backdrop:has(> .reader-modal) {
+  align-items: center;
+  padding: 0;
+}
+.modal.reader-modal {
+  width: min(820px, calc(100vw - 48px));
+  max-width: none;
+  height: calc(100vh - 48px);
+  max-height: none;
+  position: relative;
+}
+.reader-modal .modal-body {
+  padding: 24px clamp(20px, 7vw, 72px) 60px;
+  flex: 1 1 auto;
+  user-select: text;
+}
+.reader-head h1 {
+  margin: 0 0 8px;
+  font-size: 27px;
+  line-height: 1.25;
+}
+.reader-body {
+  font-size: 17px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.reader-body * {
+  user-select: text;
+}
+.reader-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+.reader-body a {
+  color: var(--link);
+}
+.reader-body pre {
+  overflow-x: auto;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 14px;
+}
+.reader-body code {
+  font-family: var(--font-mono);
+}
+.reader-body table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.reader-body td,
+.reader-body th {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+}
+.reader-body blockquote {
+  margin: 1em 0;
+  padding-left: 16px;
+  border-left: 3px solid var(--border);
+  color: var(--text-dim);
+}
+.reader-selection {
+  position: absolute;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+}
+.reader-selection[hidden] {
+  display: none;
+}
+.reader-selection .hl-dot {
+  width: 22px;
+  height: 22px;
+}
+.footer-hint {
+  margin-right: auto;
+  font-size: 12.5px;
+}
+
+/* ---- Dialog pieces ---- */
+.preset-row,
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.suggestions[hidden] {
+  display: none;
+}
+.connection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+.modal-body p {
+  white-space: pre-line;
+}
+
+/* Desktop themes draw their own dropdowns, which can make the text unreadable. */
+select {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%), linear-gradient(135deg, var(--text-dim) 50%, transparent 50%) !important;
+  background-position: right 15px center, right 10px center !important;
+  background-size: 5px 5px !important;
+  background-repeat: no-repeat !important;
+  padding-right: 30px !important;
 }

@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
@@ -13,7 +13,7 @@ const LIBRARY_FILE: &str = "library.json";
 const BACKUP_DIR: &str = "backups";
 const KEEP_BACKUPS: usize = 14;
 
-fn data_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub fn data_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
@@ -33,7 +33,7 @@ fn date_string(secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-fn atomic_write(path: &PathBuf, contents: &str) -> Result<(), String> {
+pub fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     {
         let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
@@ -42,6 +42,31 @@ fn atomic_write(path: &PathBuf, contents: &str) -> Result<(), String> {
         f.sync_all().map_err(|e| e.to_string())?;
     }
     fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// Like `atomic_write`, readable by the current user only (where supported).
+pub fn atomic_write_private(path: &Path, contents: &str) -> Result<(), String> {
+    let tmp = path.with_extension("json.tmp");
+    let _ = fs::remove_file(&tmp);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut f = options.open(&tmp).map_err(|e| e.to_string())?;
+    f.write_all(contents.as_bytes())
+        .map_err(|e| e.to_string())?;
+    drop(f);
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+pub fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Return the stored library JSON, or None on first run.
@@ -64,11 +89,7 @@ pub fn save_library(app: AppHandle, json: String) -> Result<(), String> {
 
     let backups = dir.join(BACKUP_DIR);
     fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let today = backups.join(format!("library-{}.json", date_string(secs)));
+    let today = backups.join(format!("library-{}.json", date_string(now_secs())));
     if !today.exists() {
         atomic_write(&today, &json)?;
         let mut names = backup_names(&backups);

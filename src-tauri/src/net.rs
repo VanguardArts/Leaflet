@@ -11,9 +11,11 @@ const USER_AGENT: &str = concat!(
 );
 /// Cap on how much of a page we download for metadata (the <head> is enough).
 const MAX_BODY: usize = 768 * 1024;
+/// A whole page, for saving a copy of it.
+const MAX_FULL_BODY: usize = 8 * 1024 * 1024;
 const CHECK_CONCURRENCY: usize = 8;
 
-fn client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+pub fn client(timeout_secs: u64) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(timeout_secs))
@@ -23,7 +25,7 @@ fn client(timeout_secs: u64) -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-fn ensure_web_url(url: &str) -> Result<(), String> {
+pub fn ensure_web_url(url: &str) -> Result<(), String> {
     let lower = url.trim().to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {
         Ok(())
@@ -45,8 +47,13 @@ pub struct PageResponse {
 
 /// Download (the start of) a page so the UI can parse its metadata.
 #[tauri::command]
-pub async fn fetch_page(url: String) -> Result<PageResponse, String> {
+pub async fn fetch_page(url: String, full: Option<bool>) -> Result<PageResponse, String> {
     ensure_web_url(&url)?;
+    let limit = if full.unwrap_or(false) {
+        MAX_FULL_BODY
+    } else {
+        MAX_BODY
+    };
     let resp = client(20)?
         .get(url.trim())
         .send()
@@ -67,8 +74,8 @@ pub async fn fetch_page(url: String) -> Result<PageResponse, String> {
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|e| e.to_string())?;
             body.extend_from_slice(&chunk);
-            if body.len() >= MAX_BODY {
-                body.truncate(MAX_BODY);
+            if body.len() >= limit {
+                body.truncate(limit);
                 break;
             }
         }
@@ -156,7 +163,9 @@ mod tests {
     #[ignore]
     fn fetches_and_checks_real_urls() {
         tauri::async_runtime::block_on(async {
-            let page = fetch_page("https://example.com/".into()).await.unwrap();
+            let page = fetch_page("https://example.com/".into(), None)
+                .await
+                .unwrap();
             assert_eq!(page.status, 200);
             assert!(page.body.contains("<title>"));
             let results = check_links(vec![

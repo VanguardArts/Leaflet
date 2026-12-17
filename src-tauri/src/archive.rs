@@ -1,0 +1,422 @@
+// Leaflet — saved page copies, uploaded files, and the shared sync folder.
+//
+//   <app data>/pages/<bookmark id>.json   readable copy of a page (made by the UI)
+//   <app data>/files/<name>               files added to the library
+
+use base64::Engine;
+use futures::stream::{self, StreamExt};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::AppHandle;
+
+const MAX_IMAGE: usize = 3 * 1024 * 1024;
+const MAX_IMAGES_TOTAL: usize = 20 * 1024 * 1024;
+const MAX_FILE: u64 = 500 * 1024 * 1024;
+
+/// Lowercase text of every saved page, for searching. Loaded on first use.
+#[derive(Default)]
+pub struct PageText(Mutex<Option<HashMap<String, String>>>);
+
+fn safe_name(name: &str) -> Result<&str, String> {
+    let ok = !name.is_empty()
+        && name.len() <= 200
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', ':', '\0']);
+    if ok {
+        Ok(name)
+    } else {
+        Err("invalid name".into())
+    }
+}
+
+fn sub_dir(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    let dir = crate::storage::data_path(app)?.join(name);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+fn page_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    Ok(sub_dir(app, "pages")?.join(format!("{}.json", safe_name(id)?)))
+}
+
+fn text_of(page: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(page).ok()?;
+    Some(v.get("text")?.as_str()?.to_lowercase())
+}
+
+#[tauri::command]
+pub async fn save_page(
+    app: AppHandle,
+    cache: tauri::State<'_, PageText>,
+    id: String,
+    page: String,
+) -> Result<(), String> {
+    crate::storage::atomic_write(&page_path(&app, &id)?, &page)?;
+    if let (Some(map), Some(text)) = (cache.0.lock().unwrap().as_mut(), text_of(&page)) {
+        map.insert(id, text);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn read_page(app: AppHandle, id: String) -> Result<Option<String>, String> {
+    let path = page_path(&app, &id)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    fs::read_to_string(path)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+/// Delete stored pages and files that no bookmark uses. Returns bytes freed.
+#[tauri::command]
+pub async fn prune_assets(
+    app: AppHandle,
+    cache: tauri::State<'_, PageText>,
+    pages: Vec<String>,
+    files: Vec<String>,
+) -> Result<u64, String> {
+    let mut freed = 0;
+    let pages = pages.iter().map(|id| format!("{id}.json")).collect();
+    let files = files.into_iter().collect();
+    let used: [(&str, HashSet<String>); 2] = [("pages", pages), ("files", files)];
+    for (kind, used) in used {
+        for entry in fs::read_dir(sub_dir(&app, kind)?)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let Ok(meta) = entry.metadata() else { continue };
+            let unused = !used.contains(entry.file_name().to_string_lossy().as_ref());
+            if meta.is_file() && unused && fs::remove_file(entry.path()).is_ok() {
+                freed += meta.len();
+            }
+        }
+    }
+    *cache.0.lock().unwrap() = None;
+    Ok(freed)
+}
+
+/// For each term, the ids of the pages whose text contains it.
+#[tauri::command]
+pub async fn search_pages(
+    app: AppHandle,
+    cache: tauri::State<'_, PageText>,
+    terms: Vec<String>,
+) -> Result<Vec<Vec<String>>, String> {
+    let dir = sub_dir(&app, "pages")?;
+    let mut guard = cache.0.lock().unwrap();
+    let pages = guard.get_or_insert_with(|| load_texts(&dir));
+    Ok(terms
+        .iter()
+        .map(|t| {
+            let t = t.to_lowercase();
+            pages
+                .iter()
+                .filter(|(_, text)| text.contains(&t))
+                .map(|(id, _)| id.clone())
+                .collect()
+        })
+        .collect())
+}
+
+fn load_texts(dir: &Path) -> HashMap<String, String> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let id = name.strip_suffix(".json")?.to_string();
+            Some((id, text_of(&fs::read_to_string(e.path()).ok()?)?))
+        })
+        .collect()
+}
+
+/// Download images as data: URIs, so that a saved page needs no network.
+#[tauri::command]
+pub async fn fetch_images(urls: Vec<String>) -> Result<HashMap<String, String>, String> {
+    let client = crate::net::client(20)?;
+    let mut images = stream::iter(urls.into_iter().take(80))
+        .map(|url| {
+            let client = client.clone();
+            async move {
+                let data = fetch_image(&client, &url).await;
+                (url, data)
+            }
+        })
+        .buffer_unordered(6);
+    let mut out = HashMap::new();
+    let mut total = 0;
+    while let Some((url, data)) = images.next().await {
+        if let Some(data) = data {
+            total += data.len();
+            if total > MAX_IMAGES_TOTAL {
+                break;
+            }
+            out.insert(url, data);
+        }
+    }
+    Ok(out)
+}
+
+async fn fetch_image(client: &reqwest::Client, url: &str) -> Option<String> {
+    crate::net::ensure_web_url(url).ok()?;
+    let resp = client.get(url).send().await.ok()?.error_for_status().ok()?;
+    let kind = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .next()?
+        .trim()
+        .to_ascii_lowercase();
+    if !kind.starts_with("image/") {
+        return None;
+    }
+    let mut body = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        body.extend_from_slice(&chunk.ok()?);
+        if body.len() > MAX_IMAGE {
+            return None;
+        }
+    }
+    let data = base64::engine::general_purpose::STANDARD.encode(body);
+    Some(format!("data:{kind};base64,{data}"))
+}
+
+// ---------------------------------------------------------------------------
+// Files
+// ---------------------------------------------------------------------------
+
+/// Copy a file into the library folder. Returns the name it is stored under.
+#[tauri::command]
+pub async fn add_file(app: AppHandle, path: String) -> Result<String, String> {
+    let source = PathBuf::from(&path);
+    let meta = fs::metadata(&source).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a file".into());
+    }
+    if meta.len() > MAX_FILE {
+        return Err("files can be at most 500 MB".into());
+    }
+    let name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("unsupported file name")?;
+    let dir = sub_dir(&app, "files")?;
+    let target = free_name(&dir, name)?;
+    fs::copy(&source, dir.join(&target)).map_err(|e| e.to_string())?;
+    Ok(target)
+}
+
+fn free_name(dir: &Path, name: &str) -> Result<String, String> {
+    let clean: String = name
+        .trim_start_matches('.')
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean = safe_name(&clean)?.to_string();
+    let (stem, ext) = match clean.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (clean.clone(), String::new()),
+    };
+    (1..10_000)
+        .map(|i| {
+            if i == 1 {
+                clean.clone()
+            } else {
+                format!("{stem} ({i}){ext}")
+            }
+        })
+        .find(|n| !dir.join(n).exists())
+        .ok_or_else(|| "too many files with that name".into())
+}
+
+/// Full path of a stored file, to open it with the system's default app.
+#[tauri::command]
+pub fn file_path(app: AppHandle, name: String) -> Result<String, String> {
+    let path = sub_dir(&app, "files")?.join(safe_name(&name)?);
+    if !path.is_file() {
+        return Err("The file is not on this device.".into());
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
+// ---------------------------------------------------------------------------
+// Sync folder (Syncthing, Nextcloud, Dropbox, a network share…)
+// ---------------------------------------------------------------------------
+
+const SYNC_DIR: &str = "Leaflet sync";
+
+#[derive(Serialize)]
+pub struct DeviceFile {
+    device: String,
+    text: String,
+}
+
+/// Write this device's file. Each device only ever writes its own, so the
+/// folder service never sees two devices changing the same file.
+#[tauri::command]
+pub async fn sync_write(folder: String, device: String, text: String) -> Result<(), String> {
+    let dir = PathBuf::from(folder).join(SYNC_DIR);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    crate::storage::atomic_write(&dir.join(format!("{}.json", safe_name(&device)?)), &text)
+}
+
+/// Read the other devices' files that changed since `seen` (device → stamp).
+#[tauri::command]
+pub async fn sync_read(
+    folder: String,
+    device: String,
+    seen: HashMap<String, String>,
+) -> Result<(Vec<DeviceFile>, HashMap<String, String>), String> {
+    let root = PathBuf::from(folder);
+    if !root.is_dir() {
+        return Err("The sync folder is not available.".into());
+    }
+    let mut files = Vec::new();
+    let mut stamps = HashMap::new();
+    for entry in fs::read_dir(root.join(SYNC_DIR))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Some(id) = name.strip_suffix(".json") else {
+            continue;
+        };
+        let Ok(meta) = entry.metadata() else { continue };
+        if id == device || !meta.is_file() {
+            continue;
+        }
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis());
+        let stamp = format!("{modified}-{}", meta.len());
+        if seen.get(id) != Some(&stamp) {
+            match fs::read_to_string(entry.path()) {
+                Ok(text) => files.push(DeviceFile {
+                    device: id.into(),
+                    text,
+                }),
+                Err(_) => continue, // still being written: try again next time
+            }
+        }
+        stamps.insert(id.to_string(), stamp);
+    }
+    Ok((files, stamps))
+}
+
+/// This device's own sync record, kept apart from the shared folder.
+#[tauri::command]
+pub async fn load_sync_state(app: AppHandle) -> Result<Option<String>, String> {
+    let path = crate::storage::data_path(&app)?.join("sync-state.json");
+    if !path.exists() {
+        return Ok(None);
+    }
+    fs::read_to_string(path)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_sync_state(app: AppHandle, text: Option<String>) -> Result<(), String> {
+    let path = crate::storage::data_path(&app)?.join("sync-state.json");
+    match text {
+        Some(text) => crate::storage::atomic_write(&path, &text),
+        None if path.exists() => fs::remove_file(path).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// Copy saved pages and files that only one side has, in both directions.
+/// `keep` lists what the library still uses, so deleted ones are not revived.
+#[tauri::command]
+pub async fn sync_assets(
+    app: AppHandle,
+    cache: tauri::State<'_, PageText>,
+    folder: String,
+    pages: Vec<String>,
+    files: Vec<String>,
+) -> Result<usize, String> {
+    let root = PathBuf::from(folder).join(SYNC_DIR);
+    let mut copied = 0;
+    let page_names = pages
+        .iter()
+        .map(|id| format!("{id}.json"))
+        .collect::<Vec<_>>();
+    for (kind, names) in [("pages", page_names), ("files", files)] {
+        let here = sub_dir(&app, kind)?;
+        let there = root.join(kind);
+        fs::create_dir_all(&there).map_err(|e| e.to_string())?;
+        for name in names {
+            let Ok(name) = safe_name(&name) else { continue };
+            let (a, b) = (here.join(name), there.join(name));
+            let (from, to) = match (a.exists(), b.exists()) {
+                (true, false) => (a, b),
+                (false, true) => (b, a),
+                _ => continue,
+            };
+            let part = to.with_extension("part");
+            if fs::copy(&from, &part)
+                .and_then(|_| fs::rename(&part, &to))
+                .is_ok()
+            {
+                copied += 1;
+            }
+        }
+    }
+    if copied > 0 {
+        *cache.0.lock().unwrap() = None;
+    }
+    Ok(copied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_cannot_leave_the_folder() {
+        for bad in ["", "..", "../x", "a/b", "a\\b", "C:x", ".hidden"] {
+            assert!(safe_name(bad).is_err(), "{bad}");
+        }
+        assert!(safe_name("n_abc_1_x").is_ok());
+        assert!(safe_name("Report v1.2.pdf").is_ok());
+    }
+
+    #[test]
+    fn stored_files_never_overwrite_each_other() {
+        let dir = std::env::temp_dir().join(format!("leaflet-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(free_name(&dir, "a.pdf").unwrap(), "a.pdf");
+        fs::write(dir.join("a.pdf"), "x").unwrap();
+        assert_eq!(free_name(&dir, "a.pdf").unwrap(), "a (2).pdf");
+        assert_eq!(free_name(&dir, "a<b>?.pdf").unwrap(), "a_b__.pdf");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn page_text_is_lowercased() {
+        assert_eq!(text_of(r#"{"text":"Hello WORLD"}"#).unwrap(), "hello world");
+        assert!(text_of("{").is_none());
+    }
+}

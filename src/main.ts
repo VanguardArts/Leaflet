@@ -12,7 +12,7 @@
 // native calls in backend.ts; dialogs in dialogs.ts; actions in actions.ts.
 
 import type { Node } from "./model";
-import { allBookmarks, countNodes, findById, isFolder, parseTags, pathTo, tagCounts } from "./model";
+import { allBookmarks, countNodes, findById, HIGHLIGHT_COLORS, isFolder, parseTags, pathTo, tagCounts, tagTotals, tagTree } from "./model";
 import {
   addFolder,
   addTagsTo,
@@ -20,11 +20,14 @@ import {
   canUndo,
   currentFolderId,
   deleteForever,
+  deleteSearch,
+  derived,
   deleteTag,
   emptyTrash,
   getNode,
   importForest,
   isInTrash,
+  libraryVersion,
   loadLibrary,
   mergeDuplicates,
   moveInto,
@@ -33,10 +36,13 @@ import {
   persistNow,
   redo,
   redoLabel,
+  removeHighlight,
   removeTagFrom,
   renameTag,
   restoreFromTrash,
+  saveSearch,
   saveUiPrefs,
+  setContentSearchHook,
   setFavorite,
   setFileSyncHook,
   setQuery,
@@ -45,11 +51,13 @@ import {
   subscribe,
   undo,
   undoLabel,
+  updateHighlight,
   updateNode,
   type DropPosition,
   type Layout,
 } from "./store";
 import {
+  addFiles,
   checkLinksFor,
   copyLinks,
   copyText,
@@ -80,6 +88,7 @@ import {
 import {
   computeItems,
   deepCount,
+  savedSearch,
   SMART_VIEWS,
   smartCounts,
   SORT_LABELS,
@@ -95,6 +104,11 @@ import { detectKind, domainOf, faviconUrl, isWebUrl } from "./urls";
 import { isTauri } from "./backend";
 import * as I from "./icons";
 import { confirmDialog, esc, formatDate, formatDateTime, h, highlight, promptDialog, relativeTime, showMenu, showMenuAt, toast, type MenuEntry } from "./ui";
+import { initBridge } from "./bridge";
+import { EXTENSION_HELP } from "./connect-ui";
+import { archiveMany, highlightCard, openReader, searchPages } from "./pages";
+import { initReminders, reminderDialog } from "./reminders";
+import { initSync } from "./sync";
 import { checkForUpdates, initUpdates, updateDialog } from "./updates-ui";
 import { markOnboardingSeen, shouldShowOnboarding, showTutorial, type TutorialHooks } from "./tutorial";
 import defaultBookmarksHtml from "./assets/default-bookmarks.html?raw";
@@ -104,6 +118,8 @@ import "./styles.css";
 const DOUBLE_CLICK_MS = 300;
 const DRAG_THRESHOLD = 5;
 const PAGE_SIZE = 150;
+/** Rows per block in list layouts; blocks far off screen are emptied. */
+const CHUNK = 50;
 
 // ---------------------------------------------------------------------------
 // Theme & accent
@@ -162,6 +178,15 @@ const appearanceHooks = {
 let items: Item[] = [];
 let renderedCount = PAGE_SIZE;
 let lastRenderKey = "";
+let itemsKey = "";
+let drawnKey = "";
+let sidebarKey = "";
+const collapsedTags = new Set<string>(JSON.parse(localStorage.getItem("leaflet.closedTags") ?? "[]"));
+
+const tagsNow = derived((lib) => tagCounts(lib.forest));
+const tagTotalsNow = derived((lib) => tagTotals(lib.forest));
+const countsNow = derived(smartCounts);
+const totalsNow = derived((lib) => countNodes(lib.forest));
 let tagsCollapsed = localStorage.getItem("leaflet.tagsCollapsed") === "1";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -244,16 +269,32 @@ function buildShell(): void {
 // Rendering — orchestration
 // ---------------------------------------------------------------------------
 
+let hitsSeen: unknown = null;
+let hitsCount = 0;
+function hitsVersion(): number {
+  if (hitsSeen !== state.contentHits) {
+    hitsSeen = state.contentHits;
+    hitsCount++;
+  }
+  return hitsCount;
+}
+
 function render(): void {
   const key = `${viewKey(state.view)}|${state.query}|${state.sort}|${state.includeNested}`;
   if (key !== lastRenderKey) {
     renderedCount = PAGE_SIZE;
     lastRenderKey = key;
   }
-  items = computeItems(state.lib, state.view, { terms: state.terms, sort: state.sort, includeNested: state.includeNested });
-  // Selection only ever refers to visible items.
-  const visible = new Set(items.map((i) => i.node.id));
-  for (const id of [...state.selection]) if (!visible.has(id)) state.selection.delete(id);
+  const nextItemsKey = `${libraryVersion()}|${key}|${hitsVersion()}`;
+  if (nextItemsKey !== itemsKey) {
+    itemsKey = nextItemsKey;
+    items = computeItems(state.lib, state.view, { terms: state.terms, sort: state.sort, includeNested: state.includeNested, contentHits: state.contentHits });
+    // Selection only ever refers to visible items.
+    if (state.selection.size) {
+      const visible = new Set(items.map((i) => i.node.id));
+      for (const id of [...state.selection]) if (!visible.has(id)) state.selection.delete(id);
+    }
+  }
   renderSidebar();
   renderHeader();
   renderBulkBar();
@@ -276,6 +317,8 @@ const SMART_ICONS: Record<SmartView, string> = {
   unsorted: I.ICON_INBOX,
   favorites: I.ICON_STAR,
   recent: I.ICON_CLOCK,
+  highlights: I.ICON_HIGHLIGHT,
+  reminders: I.ICON_BELL,
   untagged: I.ICON_UNTAGGED,
   duplicates: I.ICON_DUPES,
   broken: I.ICON_BROKEN,
@@ -283,15 +326,18 @@ const SMART_ICONS: Record<SmartView, string> = {
 };
 
 function renderSidebar(): void {
+  const key = `${libraryVersion()}|${viewKey(state.view)}|${tagsCollapsed}|${[...collapsedTags]}|${[...state.expanded]}|${Math.floor(Date.now() / 60_000)}`;
+  if (key === sidebarKey) return;
+  sidebarKey = key;
   const side = $("#sidebar");
   const scroll = side.scrollTop;
-  const counts = smartCounts(state.lib);
+  const counts = countsNow();
   const frag = document.createDocumentFragment();
 
   const smart = h("div.side-section");
   for (const s of SMART_VIEWS) {
     // Hide empty "problem" views to keep the sidebar calm.
-    if ((s.kind === "duplicates" || s.kind === "broken") && counts[s.kind] === 0) continue;
+    if (["duplicates", "broken", "highlights", "reminders"].includes(s.kind) && counts[s.kind] === 0) continue;
     const active = sameView(state.view, { kind: s.kind });
     smart.append(
       h(
@@ -304,6 +350,22 @@ function renderSidebar(): void {
     );
   }
   frag.append(smart);
+
+  if (state.lib.searches?.length) {
+    const saved = h("div.side-section");
+    for (const s of state.lib.searches) {
+      const active = state.view.kind === "search" && state.view.id === s.id;
+      saved.append(
+        h(
+          "div.side-item",
+          { class: active ? "active" : undefined, "data-search": s.id, role: "button", tabindex: 0, title: s.query },
+          h("span.side-icon", { html: I.ICON_SEARCH }),
+          h("span.side-label", { textContent: s.name }),
+        ),
+      );
+    }
+    frag.append(h("div.side-heading", {}, h("span", { textContent: "Saved searches" })), saved);
+  }
 
   // Collections
   const head = h(
@@ -321,7 +383,7 @@ function renderSidebar(): void {
   frag.append(head, tree);
 
   // Tags
-  const tags = tagCounts(state.lib.forest);
+  const tags = tagsNow();
   if (tags.size) {
     const tagHead = h(
       "div.side-heading.clickable",
@@ -332,14 +394,17 @@ function renderSidebar(): void {
     frag.append(tagHead);
     if (!tagsCollapsed) {
       const cloud = h("div.tag-list");
-      for (const [tag, n] of tags) {
+      for (const { tag, count: n, depth, parent } of tagTree(tagTotalsNow(), collapsedTags)) {
         const active = state.view.kind === "tag" && state.view.tag === tag;
+        const open = !collapsedTags.has(tag);
         cloud.append(
           h(
             "div.side-item.tag-item",
-            { class: active ? "active" : undefined, "data-tag": tag, role: "button", tabindex: 0 },
-            h("span.side-icon.hash", { textContent: "#" }),
-            h("span.side-label", { textContent: tag }),
+            { class: active ? "active" : undefined, "data-tag": tag, role: "button", tabindex: 0, title: `#${tag}`, style: depth ? `padding-left:calc(${depth} * var(--indent) + 8px)` : "" },
+            parent
+              ? h("span.side-icon.tag-twisty", { title: open ? "Hide sub-tags" : "Show sub-tags", html: `<span class="twisty ${open ? "open" : ""}">${I.ICON_CHEVRON}</span>` })
+              : h("span.side-icon.hash", { textContent: "#" }),
+            h("span.side-label", { textContent: tag.split("/").pop()! }),
             h("span.count", { textContent: String(n) }),
           ),
         );
@@ -366,7 +431,7 @@ function buildFolderRow(node: Node, depth: number): HTMLElement {
   row.style.paddingLeft = `calc(${depth} * var(--indent) + 6px)`;
   row.innerHTML = `
     <span class="twisty${subfolders.length ? "" : " empty"}">${subfolders.length ? I.ICON_CHEVRON : ""}</span>
-    <span class="icon"${node.color ? ` style="color:${esc(node.color)}"` : ""}>${isOpen && subfolders.length ? I.ICON_FOLDER_OPEN : I.ICON_FOLDER}</span>
+    <span class="icon"${node.color ? ` style="color:${esc(node.color)}"` : ""}>${node.emoji ? `<span class="emoji">${esc(node.emoji)}</span>` : isOpen && subfolders.length ? I.ICON_FOLDER_OPEN : I.ICON_FOLDER}</span>
     <span class="title">${esc(node.title)}</span>
     <span class="count">${deepCount(node) || ""}</span>
   `;
@@ -412,6 +477,9 @@ function renderHeader(): void {
   const controls = h("div.view-controls");
   if (state.query && v.kind !== "all") {
     controls.append(h("button.chip", { type: "button", textContent: "Search everywhere", onclick: () => setView({ kind: "all" }) }));
+  }
+  if (state.query.trim() && v.kind !== "trash") {
+    controls.append(h("button.chip", { type: "button", textContent: "Save search", title: "Keep this search in the sidebar", onclick: () => void saveCurrentSearch() }));
   }
   if (v.kind === "trash") {
     controls.append(
@@ -554,6 +622,8 @@ function renderBulkBar(): void {
           btn("Tag", I.ICON_TAG, () => void tagDialog(ids)),
           btn("Favorite", I.ICON_STAR, () => setFavorite(ids, !ids.every((id) => getNode(id)?.favorite))),
           btn("Copy links", I.ICON_COPY, () => copyLinks(ids)),
+          btn("Remind", I.ICON_BELL, () => reminderDialog(ids)),
+          btn("Save copies", I.ICON_READER, () => void archiveMany(ids)),
           btn("Refresh", I.ICON_REFRESH, () => void refreshMetadata(ids)),
           btn("Check", I.ICON_BROKEN, () => void checkLinksFor(ids)),
           btn("Delete", I.ICON_TRASH, () => trashWithUndo(ids), "danger"),
@@ -580,7 +650,7 @@ async function tagDialog(ids: string[]): Promise<void> {
   const value = await promptDialog(`Tag ${ids.length} bookmark${ids.length === 1 ? "" : "s"}`, "Tags to add (comma-separated)", "", {
     confirm: "Add tags",
     placeholder: "reading, research",
-    suggestions: [...tagCounts(state.lib.forest).keys()],
+    suggestions: [...tagsNow().keys()],
   });
   if (!value) return;
   const tags = parseTags(value);
@@ -605,35 +675,140 @@ function faviconHtml(node: Node): string {
     : `<span class="kind-icon">${fallback}</span>`;
 }
 
+const isRowLayout = (): boolean => state.layout === "list" || state.layout === "headlines";
+let chunkObserver: IntersectionObserver | null = null;
+let chunks: HTMLElement[] = [];
+let searchTerms: string[] = [];
+let showPaths = false;
+
 function renderItems(): void {
   const box = $("#items");
+  const key = `${itemsKey}|${state.layout}|${state.settings.remoteImages}`;
+  if (key === drawnKey) {
+    updateItemStates(box);
+    return;
+  }
+  const sameList = drawnKey.split("|").slice(1).join("|") === key.split("|").slice(1).join("|");
+  drawnKey = key;
   const scroll = box.scrollTop;
-  box.className = `items layout-${state.layout}`;
+  chunkObserver?.disconnect();
+  chunkObserver = null;
+  const heights = sameList ? chunks.map((c) => c.style.height) : [];
+  chunks = [];
+  box.className = `items layout-${state.layout}${state.selection.size > 1 ? " multi" : ""}`;
   box.replaceChildren();
 
   if (!items.length) {
     box.append(emptyStateEl());
     return;
   }
-  const terms = highlightTerms(state.terms);
-  const frag = document.createDocumentFragment();
-  const showPath = state.view.kind !== "collection" || state.includeNested;
-  for (const item of items.slice(0, renderedCount)) frag.append(itemEl(item, terms, showPath));
-  box.append(frag);
+  searchTerms = highlightTerms(state.terms);
+  showPaths = state.view.kind !== "collection" || state.includeNested;
+  if (isRowLayout()) renderChunks(box, heights);
+  else appendCards(box, 0, Math.min(renderedCount, items.length));
+  box.scrollTop = sameList ? scroll : 0;
+  if (isRowLayout()) fillVisible(box);
+}
 
-  if (items.length > renderedCount) {
-    const more = h("div.load-more", { textContent: `Showing ${renderedCount.toLocaleString()} of ${items.length.toLocaleString()} — scroll for more` });
-    box.append(more);
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        io.disconnect();
-        renderedCount += PAGE_SIZE * 2;
-        renderItems();
+/**
+ * Rows: every block exists from the start with an estimated height, so the
+ * scrollbar is right, but only the blocks near the screen hold elements.
+ */
+function renderChunks(box: HTMLElement, heights: string[]): void {
+  const estimate = (state.layout === "headlines" ? 34 : 61) * CHUNK;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        const el = e.target as HTMLElement;
+        if (e.isIntersecting) fillChunk(box, el);
+        else emptyChunk(el);
       }
-    }, { root: box, rootMargin: "400px" });
-    io.observe(more);
+    },
+    { root: box, rootMargin: "1200px 0px" },
+  );
+  for (let i = 0; i * CHUNK < items.length; i++) {
+    const el = h("div.chunk", { "data-chunk": i });
+    const last = Math.min(items.length - i * CHUNK, CHUNK);
+    el.style.height = heights[i] || `${(estimate * last) / CHUNK}px`;
+    chunks.push(el);
+    box.append(el);
+    observer.observe(el);
   }
-  box.scrollTop = scroll;
+  chunkObserver = observer;
+}
+
+function fillChunk(box: HTMLElement, el: HTMLElement): void {
+  if (el.firstChild) return;
+  const i = Number(el.dataset.chunk);
+  const before = el.offsetHeight;
+  const above = el.offsetTop + before <= box.scrollTop + box.offsetTop;
+  el.style.height = "";
+  el.append(...items.slice(i * CHUNK, (i + 1) * CHUNK).map((it) => itemEl(it, searchTerms, showPaths)));
+  // Keep what the user is looking at in place when a block above changes size.
+  if (above) box.scrollTop += el.offsetHeight - before;
+}
+
+function emptyChunk(el: HTMLElement): void {
+  if (!el.firstChild) return;
+  el.style.height = `${el.offsetHeight}px`;
+  el.replaceChildren();
+}
+
+/** Fill what is on screen right away instead of waiting for the observer. */
+function fillVisible(box: HTMLElement): void {
+  const top = box.scrollTop + box.offsetTop;
+  for (const el of chunks) {
+    if (el.offsetTop > top + box.clientHeight) break;
+    if (el.offsetTop + el.offsetHeight >= top) fillChunk(box, el);
+  }
+}
+
+/** Cards: built in pages as the user scrolls, without rebuilding earlier ones. */
+function appendCards(box: HTMLElement, from: number, to: number): void {
+  box.append(...items.slice(from, to).map((it) => itemEl(it, searchTerms, showPaths)));
+  renderedCount = to;
+  if (to >= items.length) return;
+  const more = h("div.load-more", { textContent: `Showing ${to.toLocaleString()} of ${items.length.toLocaleString()} — scroll for more` });
+  box.append(more);
+  chunkObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) moreCards(box, to + PAGE_SIZE * 2);
+    },
+    { root: box, rootMargin: "600px" },
+  );
+  chunkObserver.observe(more);
+}
+
+function moreCards(box: HTMLElement, to: number): void {
+  chunkObserver?.disconnect();
+  box.querySelector(".load-more")?.remove();
+  appendCards(box, renderedCount, Math.min(to, items.length));
+}
+
+/** Make sure the item at `index` exists in the page. */
+function showItem(index: number): void {
+  const box = $("#items");
+  if (isRowLayout()) {
+    const el = chunks[Math.floor(index / CHUNK)];
+    if (el && !el.firstChild) {
+      box.scrollTop = el.offsetTop - box.offsetTop;
+      fillChunk(box, el);
+    }
+  } else if (index >= renderedCount) moreCards(box, index + PAGE_SIZE);
+}
+
+/** Selection changed but the list did not: only touch the affected rows. */
+function updateItemStates(box: HTMLElement): void {
+  box.classList.toggle("multi", state.selection.size > 1);
+  for (const el of box.querySelectorAll<HTMLElement>(".item[data-id]")) {
+    const id = el.dataset.id!;
+    const selected = state.selection.has(id);
+    if (el.classList.contains("selected") !== selected) {
+      el.classList.toggle("selected", selected);
+      el.setAttribute("aria-selected", String(selected));
+    }
+    el.classList.toggle("focused", state.focusId === id);
+  }
 }
 
 function itemEl(item: Item, terms: string[], showPath: boolean): HTMLElement {
@@ -655,15 +830,20 @@ function itemEl(item: Item, terms: string[], showPath: boolean): HTMLElement {
     : showPath && item.path.length
       ? item.path.map((p) => p.title).join(" / ")
       : "";
+  const extras = `${n.highlights?.length ? `<span class="badge" title="Highlights">${I.ICON_HIGHLIGHT}${n.highlights.length}</span>` : ""}${
+    n.remindAt ? `<span class="badge${n.remindAt * 1000 <= Date.now() ? " due" : ""}" title="Reminder: ${esc(formatDateTime(n.remindAt))}">${I.ICON_BELL}</span>` : ""
+  }${n.archivedAt ? `<span class="badge" title="A copy of this page is saved">${I.ICON_READER}</span>` : ""}`;
   const star = n.favorite ? `<span class="fav" title="Favorite">${I.ICON_STAR_FILLED}</span>` : "";
   const broken = n.broken ? `<span class="badge danger" title="This link looked dead at the last check">broken</span>` : "";
+  const marks = broken + extras;
   const check = `<span class="check" title="Select">${I.ICON_CHECK}</span>`;
-  const desc = n.note || n.excerpt || "";
+  const quote = state.view.kind === "highlights" ? n.highlights?.map((x) => `“${x.text}”`).join("  ") : "";
+  const desc = quote || n.note || n.excerpt || "";
   const icon = n.type === "folder" ? `<span class="kind-icon">${I.ICON_FOLDER}</span>` : faviconHtml(n);
 
   switch (state.layout) {
     case "headlines":
-      el.innerHTML = `${check}<span class="item-icon">${icon}</span><span class="item-title">${title}</span>${star}${broken}<span class="item-tags">${tags}</span><span class="item-domain">${esc(domain)}</span><span class="item-date">${formatDate(n.addDate)}</span>`;
+      el.innerHTML = `${check}<span class="item-icon">${icon}</span><span class="item-title">${title}</span>${star}${marks}<span class="item-tags">${tags}</span><span class="item-domain">${esc(domain)}</span><span class="item-date">${formatDate(n.addDate)}</span>`;
       break;
     case "cards":
     case "moodboard": {
@@ -676,13 +856,13 @@ function itemEl(item: Item, terms: string[], showPath: boolean): HTMLElement {
           : "";
       el.innerHTML = `${cover}${check}<div class="card-body"><div class="item-title">${title}</div>${
         desc && state.layout === "cards" ? `<div class="item-desc">${highlight(desc, terms)}</div>` : ""
-      }<div class="item-tags">${tags}</div><div class="item-meta"><span class="item-icon">${icon}</span><span class="item-domain">${esc(domain)}</span>${star}${broken}<span class="item-date">${formatDate(n.addDate)}</span></div>${
+      }<div class="item-tags">${tags}</div><div class="item-meta"><span class="item-icon">${icon}</span><span class="item-domain">${esc(domain)}</span>${star}${marks}<span class="item-date">${formatDate(n.addDate)}</span></div>${
         where ? `<div class="item-path">${esc(where)}</div>` : ""
       }</div>`;
       break;
     }
     default:
-      el.innerHTML = `${check}<span class="item-icon">${icon}</span><div class="item-main"><div class="item-title-row"><span class="item-title">${title}</span>${star}${broken}</div>${
+      el.innerHTML = `${check}<span class="item-icon">${icon}</span><div class="item-main"><div class="item-title-row"><span class="item-title">${title}</span>${star}${marks}</div>${
         desc ? `<div class="item-desc">${highlight(desc, terms)}</div>` : ""
       }<div class="item-meta"><span class="item-domain">${esc(domain)}</span>${where ? `<span class="item-path">${esc(where)}</span>` : ""}<span class="item-date" title="${esc(formatDateTime(n.addDate))}">${formatDate(n.addDate)}</span><span class="item-tags">${tags}</span></div></div>`;
   }
@@ -819,6 +999,7 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
 
   if (node.excerpt) form.append(h("div.field", {}, h("span.field-label", { textContent: "Description" }), h("p.excerpt", { textContent: node.excerpt })));
   form.append(field("Note", note), field("Tags", tagEditor(node, trashed)));
+  if (node.highlights?.length) form.append(highlightList(node, trashed));
 
   if (!trashed) {
     const parentId = findById(state.lib.forest, node.id)?.parentNode?.id ?? null;
@@ -840,6 +1021,10 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
     h("dd", { textContent: node.lastVisit ? relativeTime(node.lastVisit) : "Never" }),
     h("dt", { textContent: "Modified" }),
     h("dd", { textContent: node.lastModified ? relativeTime(node.lastModified) : "—" }),
+    h("dt", { textContent: "Saved copy" }),
+    h("dd", { textContent: node.archivedAt ? relativeTime(node.archivedAt) : "None" }),
+    h("dt", { textContent: "Reminder" }),
+    h("dd", { textContent: node.remindAt ? formatDateTime(node.remindAt) : "None" }),
     h("dt", { textContent: "Link check" }),
     h("dd", { textContent: node.checkedAt ? `${node.broken ? "Broken" : "OK"} · ${relativeTime(node.checkedAt)}` : "Not checked" }),
   );
@@ -854,12 +1039,47 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
   } else {
     actions.append(
       h("button.btn.primary", { type: "button", onclick: () => void openBookmarks([node.id]) }, h("span", { html: I.ICON_OPEN }), h("span", { textContent: "Open" })),
+      ...(isWebUrl(node.url)
+        ? [
+            node.archivedAt
+              ? h("button.btn.secondary", { type: "button", title: "Read the saved copy (R)", onclick: () => void openReader(node.id) }, h("span", { html: I.ICON_READER }), h("span", { textContent: "Read" }))
+              : h("button.btn.secondary", { type: "button", title: "Save a readable copy of the page", onclick: () => void archiveMany([node.id]) }, h("span", { html: I.ICON_READER }), h("span", { textContent: "Save copy" })),
+          ]
+        : []),
+      h("button.btn.secondary", { type: "button", onclick: () => reminderDialog([node.id]) }, h("span", { html: I.ICON_BELL }), h("span", { textContent: "Remind" })),
       h("button.btn.secondary", { type: "button", title: "Re-fetch title, description, cover & icon", onclick: () => void refreshMetadata([node.id]) }, h("span", { html: I.ICON_REFRESH }), h("span", { textContent: "Refresh" })),
       h("button.btn.secondary", { type: "button", onclick: () => void checkLinksFor([node.id]) }, h("span", { html: I.ICON_BROKEN }), h("span", { textContent: "Check" })),
       h("button.btn.danger", { type: "button", onclick: () => trashWithUndo([node.id]) }, h("span", { html: I.ICON_TRASH }), h("span", { textContent: "Delete" })),
     );
   }
   panel.append(actions);
+}
+
+function highlightList(node: Node, readonly: boolean): HTMLElement {
+  const box = h("div.field", {}, h("span.field-label", { textContent: `Highlights (${node.highlights!.length})` }));
+  for (const x of node.highlights!) {
+    const actions = readonly
+      ? null
+      : h(
+          "div.hl-actions",
+          {},
+          ...HIGHLIGHT_COLORS.map((c) => h("button.hl-dot", { type: "button", class: `hl-${c}${c === x.color ? " on" : ""}`, title: c, "aria-label": `Color ${c}`, onclick: () => updateHighlight(node.id, x.id, { color: c }) })),
+          h("span.spacer"),
+          h("button.icon-only.small", { type: "button", title: "Copy", html: I.ICON_COPY, onclick: () => void copyText(x.text, "Highlight") }),
+          h("button.icon-only.small", {
+            type: "button",
+            title: x.note ? "Edit note" : "Add a note",
+            html: I.ICON_NOTE,
+            onclick: async () => {
+              const text = await promptDialog("Note on this highlight", "Note", x.note ?? "", { confirm: "Save" });
+              if (text !== null) updateHighlight(node.id, x.id, { note: text });
+            },
+          }),
+          h("button.icon-only.small", { type: "button", title: "Delete highlight", html: I.ICON_TRASH, onclick: () => removeHighlight(node.id, x.id) }),
+        );
+    box.append(highlightCard(x, actions));
+  }
+  return box;
 }
 
 function tagEditor(node: Node, readonly: boolean): HTMLElement {
@@ -893,7 +1113,7 @@ function tagEditor(node: Node, readonly: boolean): HTMLElement {
       }
     });
     input.addEventListener("blur", commit);
-    box.append(input, h("datalist", { id: "inspector-tags-dl" }, ...[...tagCounts(state.lib.forest).keys()].map((t) => h("option", { value: t }))));
+    box.append(input, h("datalist", { id: "inspector-tags-dl" }, ...[...tagsNow().keys()].map((t) => h("option", { value: t }))));
     box.addEventListener("click", (e) => {
       if (e.target === box) input.focus();
     });
@@ -916,6 +1136,11 @@ function renderFolderInspector(panel: HTMLElement, node: Node): void {
   title.addEventListener("change", () => updateNode(node.id, { title: title.value.trim() || node.title }, "Rename collection"));
   const note = h("textarea", { rows: 3, value: node.note ?? "", placeholder: "Describe this collection…", disabled: trashed });
   note.addEventListener("change", () => updateNode(node.id, { note: note.value.trim() }, "Edit description"));
+  const emoji = h("input.emoji-input", { type: "text", value: node.emoji ?? "", placeholder: "📁", maxlength: 16, disabled: trashed });
+  emoji.addEventListener("change", () => {
+    const first = [...new Intl.Segmenter().segment(emoji.value.trim())][0]?.segment ?? "";
+    updateNode(node.id, { emoji: first }, "Collection icon");
+  });
   const colors = h("div.color-row");
   for (const c of FOLDER_COLORS) {
     const b = h("button.swatch.small", { type: "button", title: c || "Default", class: (node.color ?? "") === c ? "active" : undefined, disabled: trashed });
@@ -930,6 +1155,7 @@ function renderFolderInspector(panel: HTMLElement, node: Node): void {
       field("Name", title),
       field("Description", note),
       h("div.field", {}, h("span.field-label", { textContent: "Color" }), colors),
+      field("Icon (one emoji)", emoji),
     ),
     h(
       "dl.meta-list",
@@ -965,9 +1191,9 @@ function renderOverview(panel: HTMLElement): void {
     if (d) domains.set(d, (domains.get(d) ?? 0) + 1);
   }
   const topDomains = [...domains].sort((a, b) => b[1] - a[1]).slice(0, 8);
-  const topTags = [...tagCounts(state.lib.forest)].sort((a, b) => b[1] - a[1]).slice(0, 12);
+  const topTags = [...tagsNow()].sort((a, b) => b[1] - a[1]).slice(0, 12);
   panel.append(
-    h("div.inspector-section", {}, h("h2", { textContent: "Library" }), h("div.stat-grid", {}, stat(all.length, "bookmarks"), stat(folders, "collections"), stat(tagCounts(state.lib.forest).size, "tags"), stat(all.filter((i) => i.node.favorite).length, "favorites"))),
+    h("div.inspector-section", {}, h("h2", { textContent: "Library" }), h("div.stat-grid", {}, stat(all.length, "bookmarks"), stat(folders, "collections"), stat(tagsNow().size, "tags"), stat(all.filter((i) => i.node.favorite).length, "favorites"))),
   );
   if (topDomains.length) {
     const list = h("div.rank-list");
@@ -988,6 +1214,21 @@ function stat(n: number, label: string): HTMLElement {
   return h("div.stat", {}, h("strong", { textContent: n.toLocaleString() }), h("span.muted", { textContent: label }));
 }
 
+async function saveCurrentSearch(): Promise<void> {
+  const query = state.query.trim();
+  const name = await promptDialog("Save this search", "Name", query, { confirm: "Save" });
+  if (name) {
+    saveSearch(name, query);
+    toast("Search saved in the sidebar", { label: "Undo", run: () => undo() });
+  }
+}
+
+function idsWithoutCopy(): string[] {
+  return allBookmarks(state.lib.forest)
+    .filter((i) => isWebUrl(i.node.url) && !i.node.archivedAt && !i.node.broken)
+    .map((i) => i.node.id);
+}
+
 function searchFor(q: string): void {
   const input = $<HTMLInputElement>("#search");
   input.value = q;
@@ -1001,7 +1242,7 @@ function searchFor(q: string): void {
 // ---------------------------------------------------------------------------
 
 function renderStatus(): void {
-  const { folders, bookmarks } = countNodes(state.lib.forest);
+  const { folders, bookmarks } = totalsNow();
   $("#stats").textContent = `${bookmarks.toLocaleString()} bookmarks · ${folders.toLocaleString()} collections`;
   const file = $("#file-status");
   if (state.linkedFile) {
@@ -1052,9 +1293,7 @@ function moveFocus(delta: number, extend: boolean): void {
   const ids = items.map((i) => i.node.id);
   const cur = state.focusId ? ids.indexOf(state.focusId) : -1;
   let next = cur < 0 ? (delta > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, cur + delta));
-  if (next >= renderedCount) {
-    renderedCount = next + PAGE_SIZE;
-  }
+  showItem(next);
   if (extend && !state.anchorId) state.anchorId = ids[Math.max(cur, 0)];
   focusItem(ids[next], { extend });
 }
@@ -1137,7 +1376,7 @@ function showTagMenu(tag: string, x: number, y: number): void {
       {
         label: "Rename…",
         run: async () => {
-          const name = await promptDialog("Rename tag", "New name (an existing tag name merges them)", tag, { confirm: "Rename", suggestions: [...tagCounts(state.lib.forest).keys()] });
+          const name = await promptDialog("Rename tag", "New name (an existing tag name merges them)", tag, { confirm: "Rename", suggestions: [...tagsNow().keys()] });
           if (name) renameTag(tag, name);
         },
       },
@@ -1192,6 +1431,9 @@ function showItemMenu(id: string, x: number, y: number): void {
       { label: "Move to…", icon: I.ICON_MOVE, hint: "M", run: () => moveDialog(ids.length, (f) => moveWithToast(ids, f)) },
       ...(!many ? [{ label: "Edit title", hint: "E", run: () => editTitle(id) }] : []),
       "separator",
+      ...(!many && node.archivedAt ? [{ label: "Read saved copy", icon: I.ICON_READER, hint: "R", run: () => void openReader(id) }] : []),
+      { label: many ? "Save copies of pages" : node.archivedAt ? "Save a new copy" : "Save a copy of the page", icon: I.ICON_READER, run: () => void archiveMany(ids) },
+      { label: "Remind me…", icon: I.ICON_BELL, run: () => reminderDialog(ids) },
       { label: "Refresh details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(ids) },
       { label: "Check link" + (many ? "s" : ""), icon: I.ICON_BROKEN, run: () => void checkLinksFor(ids) },
       "separator",
@@ -1285,6 +1527,15 @@ function bindSidebar(): void {
     }
     const smart = t.closest<HTMLElement>("[data-view]");
     if (smart) return setView({ kind: smart.dataset.view as SmartView });
+    const search = t.closest<HTMLElement>("[data-search]");
+    if (search) return setView({ kind: "search", id: search.dataset.search! });
+    const twisty = t.closest(".tag-twisty")?.closest<HTMLElement>("[data-tag]");
+    if (twisty) {
+      const name = twisty.dataset.tag!;
+      if (!collapsedTags.delete(name)) collapsedTags.add(name);
+      localStorage.setItem("leaflet.closedTags", JSON.stringify([...collapsedTags]));
+      return notify();
+    }
     const tag = t.closest<HTMLElement>("[data-tag]");
     if (tag) return setView({ kind: "tag", tag: tag.dataset.tag! });
     const row = t.closest<HTMLElement>(".row[data-id]");
@@ -1307,7 +1558,18 @@ function bindSidebar(): void {
     const row = t.closest<HTMLElement>(".row[data-id]");
     const tag = t.closest<HTMLElement>("[data-tag]");
     const smart = t.closest<HTMLElement>("[data-view]");
-    if (row) {
+    const search = t.closest<HTMLElement>("[data-search]");
+    if (search) {
+      e.preventDefault();
+      showMenu(
+        [
+          { label: "Edit search", icon: I.ICON_SEARCH, run: () => searchFor(state.lib.searches?.find((s) => s.id === search.dataset.search)?.query ?? "") },
+          { label: "Delete saved search", icon: I.ICON_TRASH, danger: true, run: () => deleteSearch(search.dataset.search!) },
+        ],
+        e.clientX,
+        e.clientY,
+      );
+    } else if (row) {
       e.preventDefault();
       showFolderMenu(row.dataset.id!, { x: e.clientX, y: e.clientY });
     } else if (tag) {
@@ -1324,7 +1586,7 @@ function bindSidebar(): void {
   side.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
     if (e.key === "Enter" || e.key === " ") {
-      if (t.matches("[data-view], [data-tag], #tags-heading")) {
+      if (t.matches("[data-view], [data-tag], [data-search], #tags-heading")) {
         e.preventDefault();
         t.click();
       }
@@ -1633,6 +1895,7 @@ function bindToolbar(): void {
     showMenuAt(e.currentTarget as HTMLElement, [
       { label: "Add bookmark…", icon: I.ICON_LINK, hint: "Ctrl+N", run: () => openAddDialog() },
       { label: "New collection…", icon: I.ICON_FOLDER, hint: "Ctrl+Shift+N", run: () => void newCollection(currentFolderId()) },
+      { label: "Add files…", icon: I.ICON_IMPORT, run: () => void addFiles(currentFolderId()), disabled: !isTauri() },
       { label: "Paste links from clipboard", icon: I.ICON_COPY, hint: "Ctrl+V", run: () => void pasteLinks() },
     ]),
   );
@@ -1684,6 +1947,7 @@ function toolsMenu(): MenuEntry[] {
         toast(n ? `Merged ${n} duplicate${n === 1 ? "" : "s"}` : "No duplicates found", n ? { label: "Undo", run: () => undo() } : undefined);
       },
     },
+    { label: "Save copies of all pages", icon: I.ICON_READER, run: () => void archiveMany(idsWithoutCopy()), disabled: !isTauri() },
     { label: "Find duplicates", icon: I.ICON_DUPES, run: () => setView({ kind: "duplicates" }) },
     "separator",
     { label: "Expand all collections", run: () => expandAll(true) },
@@ -1746,6 +2010,9 @@ function openPalette(): void {
       { group: "Actions", label: "Open & link bookmarks file", icon: I.ICON_FOLDER_OPEN, run: () => void openAndLinkFile() },
       { group: "Actions", label: "Check all links", icon: I.ICON_BROKEN, keywords: "broken dead", run: () => void checkLinksFor(allBookmarks(state.lib.forest).map((i) => i.node.id)) },
       { group: "Actions", label: "Fetch missing page details", icon: I.ICON_REFRESH, keywords: "metadata covers titles", run: () => void refreshMetadata(idsMissingMetadata(), false) },
+      { group: "Actions", label: "Save copies of all pages", icon: I.ICON_READER, keywords: "archive offline reader permanent", run: () => void archiveMany(idsWithoutCopy()) },
+      { group: "Actions", label: "Add files", icon: I.ICON_IMPORT, keywords: "pdf upload image book", run: () => void addFiles(currentFolderId()) },
+      { group: "Actions", label: "Get the browser extension", icon: I.ICON_OPEN, keywords: "chrome firefox edge brave connect", run: () => void openLink(EXTENSION_HELP) },
       { group: "Actions", label: "Merge duplicate links", icon: I.ICON_DUPES, run: () => mergeDuplicates() },
       { group: "Actions", label: `Switch to ${theme === "dark" ? "light" : "dark"} theme`, icon: theme === "dark" ? I.ICON_SUN : I.ICON_MOON, run: () => setTheme(theme === "dark" ? "light" : "dark") },
       { group: "Actions", label: "Check for updates", icon: I.ICON_REFRESH, keywords: "upgrade version new release", run: () => void checkForUpdates() },
@@ -1760,7 +2027,7 @@ function openPalette(): void {
         icon: I.ICON_FOLDER,
         run: () => setView({ kind: "collection", id: node.id }),
       })),
-      ...[...tagCounts(state.lib.forest)].map(([t, c]) => ({ group: "Tags", label: `#${t}`, icon: I.ICON_TAG, hint: String(c), run: () => setView({ kind: "tag", tag: t }) })),
+      ...[...tagsNow()].map(([t, c]) => ({ group: "Tags", label: `#${t}`, icon: I.ICON_TAG, hint: String(c), run: () => setView({ kind: "tag", tag: t }) })),
     ];
     if (q.length >= 2) {
       const hits = allBookmarks(state.lib.forest)
@@ -1837,7 +2104,7 @@ function bindKeyboard(): void {
       case "End":
         e.preventDefault();
         if (items.length) {
-          renderedCount = items.length;
+          showItem(items.length - 1);
           focusItem(items[items.length - 1].node.id);
         }
         break;
@@ -1868,6 +2135,9 @@ function bindKeyboard(): void {
         break;
       case "f":
         if (ids.length) setFavorite(ids, !ids.every((id) => getNode(id)?.favorite));
+        break;
+      case "r":
+        if (ids.length === 1) void openReader(ids[0]);
         break;
       case "t":
         if (ids.length) {
@@ -1938,11 +2208,16 @@ async function init(): Promise<void> {
   await loadLibrary();
   // Fall back gracefully if the remembered view no longer exists.
   if (state.view.kind === "collection" && !findById(state.lib.forest, state.view.id)) state.view = { kind: "all" };
-  if (state.view.kind === "tag" && !tagCounts(state.lib.forest).has(state.view.tag)) state.view = { kind: "all" };
+  if (state.view.kind === "tag" && !tagTotalsNow().has(state.view.tag)) state.view = { kind: "all" };
+  if (state.view.kind === "search" && !savedSearch(state.lib, state.view.id)) state.view = { kind: "all" };
   render();
 
   window.addEventListener("beforeunload", () => void persistNow());
   initUpdates();
+  setContentSearchHook(searchPages);
+  void initBridge();
+  initSync();
+  initReminders((target) => (target === "reminders" ? setView({ kind: "reminders" }) : revealInCollection(target.id)));
 
   if (shouldShowOnboarding()) {
     if (state.lib.forest.length === 0) showTutorial(tutorialHooks());

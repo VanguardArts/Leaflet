@@ -1,6 +1,9 @@
 // Leaflet — dialogs: add bookmark, move, export, settings, command palette,
 // keyboard shortcuts and search help.
 
+import { extensionSettings, syncSettings } from "./connect-ui";
+import { pruneStorage } from "./pages";
+import { suggestFor } from "./suggest";
 import { updateSettings } from "./updates-ui";
 import type { Node } from "./model";
 import { parseTags, tagCounts, walk } from "./model";
@@ -54,6 +57,22 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
   const fav = h("input", { type: "checkbox" });
   const status = h("div.add-status.muted");
   const preview = h("div.add-preview", { hidden: true });
+  const hints = h("div.suggestions", { hidden: true });
+  let folderTouched = false;
+  folder.addEventListener("change", () => (folderTouched = true));
+  const suggest = () => {
+    const v = withScheme(url.value.trim());
+    if (!isWebUrl(v)) return void (hints.hidden = true);
+    const s = suggestFor(state.lib, v, title.value);
+    const current = parseTags(tags.value);
+    const chips = s.tags
+      .filter((t) => !current.includes(t))
+      .map((t) => h("button.chip", { type: "button", textContent: `+ #${t}`, onclick: () => ((tags.value = [...parseTags(tags.value), t].join(", ")), suggest()) }));
+    // Only fill in a collection the user has not chosen themselves.
+    if (s.folderId && !folderTouched && !folderId) folder.value = s.folderId;
+    hints.replaceChildren(...chips);
+    hints.hidden = !chips.length;
+  };
   let titleTouched = false;
   let meta: { excerpt?: string; cover?: string; icon?: string } = {};
   let fetchSeq = 0;
@@ -71,6 +90,7 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
   let debounce: number | undefined;
   const scheduleFetch = () => {
     checkDupes();
+    suggest();
     window.clearTimeout(debounce);
     const v = withScheme(url.value.trim());
     if (!state.settings.autoFetch || !isTauri() || !isWebUrl(v)) return;
@@ -83,6 +103,7 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
         if (seq !== fetchSeq) return;
         meta = { excerpt: data.description, cover: data.cover, icon: data.icon };
         if (data.title && !titleTouched) title.value = data.title;
+        suggest();
         preview.replaceChildren();
         if (data.cover && state.settings.remoteImages) preview.append(h("img.add-cover", { src: data.cover, alt: "" }));
         preview.append(
@@ -109,6 +130,7 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
     status,
     field("Title", title),
     h("div.grid-2", {}, field("Collection", folder), field("Tags", tags)),
+    hints,
     field("Note", note),
     h("label.check", {}, fav, h("span", { textContent: "Add to favorites" })),
     tagDatalist("add-tags-dl"),
@@ -211,14 +233,19 @@ export function moveDialog(count: number, onPick: (folderId: string | null) => v
 export function exportDialog(folderId: string | null = null, folderTitle?: string): void {
   const m = openModal(folderTitle ? `Export “${folderTitle}”` : "Export library");
   let format: ExportFormat = "html";
+  const notes = h("input", { type: "checkbox" });
+  const notesRow = h("label.check", { hidden: true }, notes, h("span", { textContent: "Include my notes and highlights" }));
   const list = h("div.radio-list");
   for (const f of EXPORT_FORMATS) {
     if (folderId && f.id === "json") continue;
     const input = h("input", { type: "radio", name: "fmt", value: f.id, checked: f.id === format });
-    input.addEventListener("change", () => (format = f.id));
+    input.addEventListener("change", () => {
+      format = f.id;
+      notesRow.hidden = format !== "page";
+    });
     list.append(h("label.check", {}, input, h("span", { textContent: f.label })));
   }
-  m.body.append(list);
+  m.body.append(list, notesRow);
   m.footer.append(
     h("button.btn.secondary", { type: "button", textContent: "Cancel", onclick: () => m.close() }),
     h("button.btn.primary", {
@@ -226,7 +253,7 @@ export function exportDialog(folderId: string | null = null, folderTitle?: strin
       textContent: "Export",
       onclick: async () => {
         m.close();
-        await exportLibrary(format, folderId);
+        await exportLibrary(format, folderId, notes.checked);
       },
     }),
   );
@@ -248,7 +275,7 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
   const updates = updateSettings();
   const m = openModal("Settings", { wide: true, onClose: updates.dispose });
   const s = state.settings;
-  const toggle = (label: string, desc: string, key: "remoteImages" | "autoFetch" | "autoSyncFile" | "confirmFolderDelete") => {
+  const toggle = (label: string, desc: string, key: "remoteImages" | "autoFetch" | "autoSyncFile" | "confirmFolderDelete" | "autoArchive") => {
     const input = h("input", { type: "checkbox", checked: s[key] });
     input.addEventListener("change", () => {
       s[key] = input.checked;
@@ -291,10 +318,13 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
     h("h3.settings-h", { textContent: "Privacy & network" }),
     toggle("Show favicons & cover images", "Loads images directly from each bookmarked site. Turn off for a fully offline UI.", "remoteImages"),
     toggle("Fetch page details when adding", "Grabs the title, description and preview image of new links (desktop app).", "autoFetch"),
+    toggle("Save a readable copy of new bookmarks", "Keeps the page readable and searchable on this device even if the site disappears.", "autoArchive"),
     h("h3.settings-h", { textContent: "Library" }),
     toggle("Keep the linked bookmarks file in sync", "When a Netscape HTML file is linked (File → Open & link), write every change back to it.", "autoSyncFile"),
     toggle("Confirm before deleting a collection", "Deleted items always go to the trash first.", "confirmFolderDelete"),
     h("label.field.inline", {}, h("span.field-label", { textContent: "Empty trash items older than" }), trashDays),
+    ...extensionSettings(),
+    ...syncSettings(),
     ...updates.nodes,
   );
 
@@ -323,6 +353,7 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
       h("h3.settings-h", { textContent: "Backups" }),
       h("p.muted", { textContent: `Leaflet keeps a daily snapshot of your library (last 14 days)${dir ? ` in ${dir}` : ""}.` }),
       backups.length ? h("div.row-inline", {}, sel, restore) : h("p.muted", { textContent: "No backups yet." }),
+      h("div.row-inline", {}, h("button.btn.secondary", { type: "button", textContent: "Clean up storage", title: "Delete saved pages and files that belong to bookmarks you deleted for good", onclick: () => void pruneStorage() })),
     );
   }
   m.footer.append(h("button.btn.primary", { type: "button", textContent: "Done", onclick: () => m.close() }));
@@ -442,6 +473,7 @@ const SHORTCUTS: [string, string][] = [
   ["E / F2", "Edit title"],
   ["F", "Toggle favorite"],
   ["T", "Add tags"],
+  ["R", "Read the saved copy"],
   ["M", "Move to collection"],
   ["Delete", "Move to trash"],
   ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"],
@@ -468,11 +500,11 @@ export function shortcutsDialog(): void {
 }
 
 export const SEARCH_HELP: [string, string][] = [
-  ["word “exact phrase”", "Title, URL, note, description & tags"],
+  ["word “exact phrase”", "Title, URL, note, description, tags, highlights & saved pages"],
   ["#tag  tag:\"two words\"", "Has tag"],
   ["site:github.com", "From a site"],
   ["type:video", "article · video · image · document · audio · link"],
-  ["is:favorite", "also is:broken · is:untagged · is:duplicate · is:noted · is:unvisited"],
+  ["is:favorite", "also broken · untagged · duplicate · noted · unvisited · highlighted · archived · reminder · file"],
   ["in:Reading", "Inside a collection"],
   ["after:2024-01-01  before:2024-12-31", "Date added"],
   ["-word  -#tag  -site:x", "Exclude"],

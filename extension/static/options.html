@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Leaflet extension</title><link rel="stylesheet" href="style.css"></head>
+<body><main class="page">
+<h1><img src="icons/128.png" alt="">Leaflet extension</h1>
+<section>
+  <p id="state" class="state">Checking…</p>
+  <p id="waiting" class="muted"></p>
+  <div id="pair-box" hidden>
+    <p>Open Leaflet on this computer, then connect. Leaflet asks you to confirm.</p>
+    <div id="code-box" hidden><p class="muted">Leaflet should show this code. Allow the connection there if it matches.<strong id="code"></strong></p></div>
+    <p><button id="pair" class="btn primary" type="button">Connect to Leaflet</button></p>
+    <p id="pair-message" role="alert"></p>
+    <p class="muted">No app yet? <a href="https://github.com/VanguardArts/Leaflet/releases/latest" target="_blank" rel="noopener">Download Leaflet</a>, free and open source.</p>
+  </div>
+</section>
+<div id="features" hidden>
+<section>
+  <label><input id="on-pages" type="checkbox"><span><strong>Show my highlights on pages</strong><br><span class="muted">Also marks the toolbar button on pages you already saved. Your browser asks for access to the sites you visit. Their addresses go only to Leaflet on this computer.</span></span></label>
+</section>
+<section>
+  <h2>Bring in this browser's bookmarks</h2>
+  <p class="muted">Copies them into a new collection in Leaflet, folders included. Nothing in the browser changes.</p>
+  <p><button id="import" class="btn" type="button">Import bookmarks</button></p>
+  <p id="import-message" role="status"></p>
+</section>
+</div>
+<section>
+  <h2>How to use it</h2>
+  <ul>
+    <li>Click the toolbar button, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, to save a page with a collection, tags and a note.</li>
+    <li>Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> to save a page at once.</li>
+    <li>Select text and press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>, or right-click it, to highlight.</li>
+    <li>Type <kbd>leaf</kbd> and a space in the address bar to search your bookmarks.</li>
+  </ul>
+</section>
+</main><script src="options.js"></script></body>
+</html>

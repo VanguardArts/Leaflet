@@ -4,6 +4,39 @@ All notable changes to Leaflet are documented here. This project follows
 [Semantic Versioning](https://semver.org) and the spirit of
 [Keep a Changelog](https://keepachangelog.com).
 
+## [0.6.0] - Unreleased
+
+### Added
+- **Browser extension** for Chromium browsers and Firefox 140+: save pages, links
+  and open tabs, highlight text, search from the address bar, and import the
+  browser's bookmarks. It connects only to Leaflet on the same computer, after
+  you approve it, and keeps what you save while Leaflet is closed.
+- **Saved copies** of pages with images, a **reader**, and search inside them.
+- **Highlights** in five colors with notes, and a Highlights view.
+- **Reminders**, with a system notification while Leaflet is running.
+- **Sync between computers** through a folder you share with any service.
+- **Files**: add PDFs, images, e-books and other files to your library.
+- **Share a collection** as a searchable web page.
+- **Saved searches**, a **nested tag tree**, **emoji icons** for collections, and
+  tag and collection **suggestions**.
+- **Clean up storage** in Settings removes copies and files you no longer use.
+
+### Changed
+- Much faster with large libraries: counting and searching 5,500 bookmarks took
+  about 290 ms and now takes about 5 ms, and lists draw only what is on screen.
+- Renaming or deleting a tag also applies to its sub-tags.
+- The app window has a strict content security policy.
+
+### Fixed
+- A library file that can't be read is never overwritten with an empty one.
+- Dropdowns were unreadable on Linux desktops with a light theme.
+- <kbd>Esc</kbd> closes only the window in front.
+
+### Upgrading
+- Your library is kept as it is. New bookmarks get a saved copy by default, which
+  uses disk space; turn it off in Settings. For existing ones, use
+  **Tools → Save copies of all pages**.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

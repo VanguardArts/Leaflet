@@ -10,6 +10,8 @@
 //                      (JSON) in the app-data directory, with daily rotating
 //                      backups. This lifts the ~5 MB localStorage ceiling.
 
+mod archive;
+mod bridge;
 mod net;
 mod storage;
 
@@ -22,6 +24,9 @@ pub fn run() {
         // Signed in-app updates; see `plugins.updater` in tauri.conf.json.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
+        .manage(std::sync::Arc::new(bridge::Bridge::default()))
+        .manage(archive::PageText::default())
         .invoke_handler(tauri::generate_handler![
             net::fetch_page,
             net::check_links,
@@ -30,6 +35,23 @@ pub fn run() {
             storage::list_backups,
             storage::read_backup,
             storage::data_dir,
+            archive::save_page,
+            archive::read_page,
+            archive::prune_assets,
+            archive::search_pages,
+            archive::fetch_images,
+            archive::add_file,
+            archive::file_path,
+            archive::sync_write,
+            archive::sync_read,
+            archive::sync_assets,
+            archive::load_sync_state,
+            archive::save_sync_state,
+            bridge::bridge_start,
+            bridge::bridge_stop,
+            bridge::bridge_reply,
+            bridge::bridge_connections,
+            bridge::bridge_disconnect,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Leaflet");

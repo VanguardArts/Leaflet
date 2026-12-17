@@ -1,0 +1,254 @@
+// Leaflet — answers the browser extension (see src-tauri/src/bridge.rs for
+// the connection itself and who may use it).
+
+import { listen } from "@tauri-apps/api/event";
+import { enrich } from "./actions";
+import { isTauri, native } from "./backend";
+import { makeBookmark, makeFolder, parseTags, tagCounts, HIGHLIGHT_COLORS, countNodes, type Highlight, type Node, findById } from "./model";
+import { archivePage } from "./pages";
+import { matchNode, parseQuery } from "./search";
+import {
+  addBookmark,
+  addBookmarks,
+  addHighlight,
+  findDuplicatesOf,
+  getNode,
+  importForest,
+  isInTrash,
+  moveInto,
+  notify,
+  removeHighlight,
+  state,
+  trashNodes,
+  updateHighlight,
+  updateNode,
+} from "./store";
+import { suggestFor } from "./suggest";
+import { confirmDialog } from "./ui";
+import { domainOf, isWebUrl, normalizeUrl } from "./urls";
+import { folderOptions } from "./dialogs";
+import { allBookmarks } from "./model";
+
+type Params = Record<string, any>;
+
+const str = (v: unknown, max = 2000): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const optional = (v: unknown, max?: number): string | undefined => str(v, max) || undefined;
+const color = (v: unknown): Highlight["color"] => (HIGHLIGHT_COLORS.includes(v as any) ? (v as Highlight["color"]) : "yellow");
+
+function webUrl(v: unknown): string {
+  const url = str(v, 8000);
+  if (!isWebUrl(url) || !/^https?:/i.test(url)) throw new Error("Only web pages can be saved");
+  return url;
+}
+
+function webImage(v: unknown): string | undefined {
+  const s = str(v, 4000);
+  return /^https?:\/\//i.test(s) ? s : undefined;
+}
+
+const summary = (n: Node) => ({
+  id: n.id,
+  url: n.url,
+  title: n.title,
+  note: n.note ?? "",
+  tags: n.tags ?? [],
+  favorite: !!n.favorite,
+  folderId: findById(state.lib.forest, n.id)?.parentNode?.id ?? null,
+  highlights: n.highlights ?? [],
+  remindAt: n.remindAt ?? null,
+  archivedAt: n.archivedAt ?? null,
+  addDate: n.addDate ?? null,
+});
+
+const byUrl = (url: string): Node | null => findDuplicatesOf(url)[0]?.node ?? null;
+
+function existing(id: unknown): Node {
+  const n = getNode(str(id));
+  if (!n || n.type !== "bookmark" || isInTrash(n.id)) throw new Error("That bookmark is no longer in Leaflet");
+  return n;
+}
+
+function folder(id: unknown): string | null {
+  const n = typeof id === "string" ? getNode(id) : null;
+  return n?.type === "folder" && !isInTrash(n.id) ? n.id : null;
+}
+
+/** Save a copy in the background; the bookmark itself is already stored. */
+function keepCopy(id: string, html: unknown): void {
+  if (!state.settings.autoArchive) return;
+  void archivePage(id, typeof html === "string" && html ? html : undefined).catch(() => {});
+}
+
+function create(p: Params, tags: string[]): Node {
+  const url = webUrl(p.url);
+  const node = addBookmark(folder(p.folderId), {
+    url,
+    title: optional(p.title, 500),
+    note: optional(p.note, 20_000),
+    tags,
+    favorite: !!p.favorite,
+    excerpt: optional(p.excerpt),
+    cover: webImage(p.cover),
+    icon: webImage(p.icon),
+    remindAt: Number(p.remindAt) > 0 ? Math.floor(Number(p.remindAt)) : undefined,
+  });
+  if (state.settings.autoFetch && (!node.excerpt || !node.cover)) void enrich(node.id);
+  keepCopy(node.id, p.html);
+  return node;
+}
+
+/** Import into a new collection without taking the user away from their view. */
+function quietImport(nodes: Node[], title: string): void {
+  const view = state.view;
+  importForest(nodes, "merge", title);
+  state.view = view;
+  notify();
+}
+
+const tagList = (v: unknown): string[] => parseTags((Array.isArray(v) ? v : []).map((t) => str(t, 100)).join(","));
+
+/** Bookmarks read from the browser, as plain data. */
+function browserTree(raw: unknown, depth = 0): Node[] {
+  if (!Array.isArray(raw) || depth > 40) return [];
+  const out: Node[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const added = Number(x.dateAdded) > 0 ? Math.floor(Number(x.dateAdded) / 1000) : undefined;
+    if (Array.isArray(x.children)) {
+      const f = makeFolder(str(x.title, 500) || "Untitled");
+      f.children = browserTree(x.children, depth + 1);
+      if (added) f.addDate = added;
+      if (f.children.length) out.push(f);
+    } else if (/^https?:/i.test(str(x.url))) {
+      const b = makeBookmark(str(x.title, 500) || str(x.url, 8000), str(x.url, 8000));
+      if (added) b.addDate = added;
+      out.push(b);
+    }
+  }
+  return out;
+}
+
+const methods: Record<string, (p: Params) => unknown> = {
+  info: () => ({
+    collections: folderOptions().map((o) => ({ id: o.id, label: o.label, title: o.label.split(" / ").pop(), depth: o.depth })),
+    tags: [...tagCounts(state.lib.forest)].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 2000),
+    archive: state.settings.autoArchive,
+  }),
+  lookup: (p) => {
+    const n = byUrl(str(p.url, 8000));
+    return { bookmark: n ? summary(n) : null };
+  },
+  suggest: (p) => suggestFor(state.lib, str(p.url, 8000), str(p.title)),
+  save: (p) => {
+    if (!p.id) {
+      const n = byUrl(webUrl(p.url)) ?? null;
+      if (!n) return { bookmark: summary(create(p, tagList(p.tags))), created: true };
+      p.id = n.id;
+    }
+    const n = existing(p.id);
+    updateNode(n.id, {
+      ...(typeof p.title === "string" && p.title.trim() ? { title: str(p.title, 500) } : {}),
+      ...(typeof p.note === "string" ? { note: str(p.note, 20_000) } : {}),
+      ...(Array.isArray(p.tags) ? { tags: tagList(p.tags) } : {}),
+      ...(typeof p.favorite === "boolean" ? { favorite: p.favorite } : {}),
+      ...(p.remindAt !== undefined ? { remindAt: Number(p.remindAt) > 0 ? Math.floor(Number(p.remindAt)) : undefined } : {}),
+    });
+    const at = findById(state.lib.forest, n.id)?.parentNode?.id ?? null;
+    if (p.folderId !== undefined && folder(p.folderId) !== at) moveInto([n.id], folder(p.folderId));
+    if (!n.archivedAt) keepCopy(n.id, p.html);
+    return { bookmark: summary(existing(n.id)), created: false };
+  },
+  /** Several links at once, such as every open tab. Saved ones are skipped. */
+  saveMany: (p) => {
+    const seen = new Set(allBookmarks(state.lib.forest).map((i) => normalizeUrl(i.node.url)));
+    const nodes: Node[] = [];
+    for (const x of (Array.isArray(p.items) ? p.items : []).slice(0, 1000)) {
+      const url = str(x?.url, 8000);
+      if (!/^https?:/i.test(url) || seen.has(normalizeUrl(url))) continue;
+      seen.add(normalizeUrl(url));
+      nodes.push(makeBookmark(str(x.title, 500) || url, url));
+    }
+    if (!nodes.length) return { saved: 0 };
+    const title = str(p.collection, 200) || "Open tabs";
+    const same = state.lib.forest.find((n) => n.type === "folder" && n.title === title);
+    if (same) addBookmarks(same.id, nodes, "Save open tabs");
+    else quietImport(nodes, title);
+    return { saved: nodes.length };
+  },
+  highlight: (p) => {
+    const n = (p.id ? existing(p.id) : byUrl(webUrl(p.url))) ?? create(p, []);
+    const hl = addHighlight(n.id, { text: str(p.text, 5000), color: color(p.color), note: optional(p.note, 5000) });
+    if (!hl) throw new Error("Select some text first");
+    return { bookmark: summary(existing(n.id)), highlight: hl };
+  },
+  updateHighlight: (p) => {
+    updateHighlight(existing(p.id).id, str(p.highlightId), {
+      ...(p.color ? { color: color(p.color) } : {}),
+      ...(typeof p.note === "string" ? { note: str(p.note, 5000) } : {}),
+    });
+    return { bookmark: summary(existing(p.id)) };
+  },
+  removeHighlight: (p) => {
+    removeHighlight(existing(p.id).id, str(p.highlightId));
+    return { bookmark: summary(existing(p.id)) };
+  },
+  remove: (p) => ({ removed: trashNodes([existing(p.id).id]) }),
+  search: (p) => {
+    const terms = parseQuery(str(p.query, 500));
+    const hits: ReturnType<typeof summary>[] = [];
+    if (terms.length) {
+      for (const { node, path } of allBookmarks(state.lib.forest)) {
+        if (!matchNode(node, terms, { path })) continue;
+        hits.push(summary(node));
+        if (hits.length >= Math.min(50, Number(p.limit) || 20)) break;
+      }
+    }
+    return { results: hits.map((x) => ({ ...x, domain: domainOf(x.url) })) };
+  },
+  importBookmarks: (p) => {
+    const forest = browserTree(p.tree);
+    const count = countNodes(forest).bookmarks;
+    if (count) quietImport(forest, `${str(p.name, 60) || "Browser"} bookmarks (${new Date().toLocaleDateString()})`);
+    return { imported: count };
+  },
+  pair: async (p) => ({
+    result: await confirmDialog("Connect a browser", `${str(p.name, 60)} wants to connect to Leaflet. It will be able to read and change your bookmarks.\n\nOnly allow it if you just asked for this and the extension shows the code ${str(p.code, 6)}.`, { confirm: "Allow" }),
+  }),
+};
+
+export async function handleCall(method: string, params: unknown): Promise<unknown> {
+  const fn = Object.prototype.hasOwnProperty.call(methods, method) ? methods[method] : null;
+  if (!fn) return { error: "unknown method" };
+  try {
+    return await fn((params && typeof params === "object" ? { ...(params as object) } : {}) as Params);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export const bridgeStatus = { port: null as number | null, error: null as string | null };
+
+export async function applyBridgeSetting(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    if (state.settings.extension) bridgeStatus.port = await native<number>("bridge_start");
+    else {
+      await native("bridge_stop");
+      bridgeStatus.port = null;
+    }
+    bridgeStatus.error = null;
+  } catch (e) {
+    bridgeStatus.port = null;
+    bridgeStatus.error = String(e);
+  }
+  notify();
+}
+
+export async function initBridge(): Promise<void> {
+  if (!isTauri()) return;
+  await listen<{ id: number; method: string; params: unknown }>("bridge-call", async ({ payload }) => {
+    const reply = await handleCall(payload.method, payload.params);
+    await native("bridge_reply", { id: payload.id, reply });
+  });
+  await applyBridgeSetting();
+}

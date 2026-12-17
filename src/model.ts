@@ -9,6 +9,26 @@ export type NodeType = "bookmark" | "folder";
 /** Content type, detected from the URL (Raindrop-style filters). */
 export type ContentKind = "link" | "article" | "video" | "image" | "document" | "audio";
 
+export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "purple";
+export const HIGHLIGHT_COLORS: HighlightColor[] = ["yellow", "green", "blue", "pink", "purple"];
+
+/** A passage saved from a page. */
+export interface Highlight {
+  id: string;
+  text: string;
+  color: HighlightColor;
+  note?: string;
+  /** Seconds since epoch. */
+  created: number;
+}
+
+/** A search kept in the sidebar. */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
+}
+
 export interface Node {
   id: string;
   type: NodeType;
@@ -39,6 +59,16 @@ export interface Node {
   checkedAt?: number;
   /** Folder accent color (hex) — collections only. */
   color?: string;
+  /** Emoji shown instead of the folder icon — collections only. */
+  emoji?: string;
+  /** Passages saved from the page. */
+  highlights?: Highlight[];
+  /** When to remind the user, seconds since epoch. */
+  remindAt?: number;
+  /** When a readable copy of the page was last saved, seconds since epoch. */
+  archivedAt?: number;
+  /** Name of the stored file, for uploaded files (see files.ts). */
+  file?: string;
   /** Children. Empty array for bookmarks. */
   children: Node[];
 }
@@ -56,6 +86,7 @@ export interface TrashEntry {
 export interface Library {
   forest: Node[];
   trash: TrashEntry[];
+  searches?: SavedSearch[];
 }
 
 let idCounter = 0;
@@ -83,7 +114,10 @@ export function isFolder(node: Node): boolean {
 }
 
 function cloneNode(n: Node): Node {
-  return { ...n, tags: n.tags ? [...n.tags] : undefined, children: cloneForest(n.children) };
+  const copy: Node = { ...n, children: cloneForest(n.children) };
+  if (n.tags) copy.tags = [...n.tags];
+  if (n.highlights) copy.highlights = n.highlights.map((h) => ({ ...h }));
+  return copy;
 }
 
 /** Deep clone a forest (used by the undo history). */
@@ -95,6 +129,50 @@ export function cloneLibrary(lib: Library): Library {
   return {
     forest: cloneForest(lib.forest),
     trash: lib.trash.map((t) => ({ ...t, node: cloneNode(t.node) })),
+    ...(lib.searches?.length ? { searches: lib.searches.map((s) => ({ ...s })) } : {}),
+  };
+}
+
+const sameList = (a: unknown[] | undefined, b: unknown[] | undefined): boolean =>
+  a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
+
+/** True when two nodes have the same own fields (children compared by identity). */
+export function sameNode(a: Node, b: Node): boolean {
+  if (!sameList(a.children, b.children) || !sameList(a.tags, b.tags)) return false;
+  if (a.highlights !== b.highlights && JSON.stringify(a.highlights) !== JSON.stringify(b.highlights)) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Node>;
+  for (const k of keys) {
+    if (k !== "children" && k !== "tags" && k !== "highlights" && a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
+/**
+ * Like cloneLibrary, but reuses the nodes of `prev` that have not changed.
+ * Keeps a long undo history of a large library small. The result shares
+ * structure, so it must never be mutated: clone it before making it live.
+ */
+export function snapshotLibrary(lib: Library, prev?: Library): Library {
+  if (!prev) return cloneLibrary(lib);
+  const old = new Map<string, Node>();
+  const collect = (n: Node) => {
+    old.set(n.id, n);
+    n.children.forEach(collect);
+  };
+  prev.forest.forEach(collect);
+  prev.trash.forEach((t) => collect(t.node));
+  const snap = (n: Node): Node => {
+    const copy: Node = { ...n, children: n.children.map(snap) };
+    const before = old.get(n.id);
+    if (before && sameNode(before, copy)) return before;
+    if (n.tags) copy.tags = [...n.tags];
+    if (n.highlights) copy.highlights = n.highlights.map((h) => ({ ...h }));
+    return copy;
+  };
+  return {
+    forest: lib.forest.map(snap),
+    trash: lib.trash.map((t) => ({ ...t, node: snap(t.node) })),
+    ...(lib.searches?.length ? { searches: lib.searches.map((s) => ({ ...s })) } : {}),
   };
 }
 
@@ -168,7 +246,7 @@ export function containsNode(ancestor: Node, maybeDescendantId: string): boolean
 export function walk(nodes: Node[], visit: (node: Node, path: Node[]) => void, path: Node[] = []): void {
   for (const n of nodes) {
     visit(n, path);
-    if (n.type === "folder") walk(n.children, visit, [...path, n]);
+    if (n.type === "folder" && n.children.length) walk(n.children, visit, [...path, n]);
   }
 }
 
@@ -215,4 +293,41 @@ export function tagCounts(nodes: Node[]): Map<string, number> {
     for (const t of n.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
   });
   return new Map([...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])));
+}
+
+/** Like tagCounts, with parent tags included: "dev" also counts "dev/rust". */
+export function tagTotals(nodes: Node[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  walk(nodes, (n) => {
+    if (!n.tags?.length) return;
+    const all = new Set<string>();
+    for (const t of n.tags) {
+      all.add(t);
+      for (let i = t.indexOf("/"); i > 0; i = t.indexOf("/", i + 1)) all.add(t.slice(0, i));
+    }
+    for (const t of all) counts.set(t, (counts.get(t) ?? 0) + 1);
+  });
+  return counts;
+}
+
+export interface TagRow {
+  tag: string;
+  /** Bookmarks with this tag or one below it. */
+  count: number;
+  depth: number;
+  /** Has sub-tags. */
+  parent: boolean;
+}
+
+/** Tags as an indented tree: "dev/rust" goes under "dev". Takes tagTotals. */
+export function tagTree(totals: Map<string, number>, collapsed: Set<string> = new Set()): TagRow[] {
+  const key = (t: string) => t.split("/");
+  const names = [...totals.keys()].sort((a, b) => {
+    const [x, y] = [key(a), key(b)];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i].localeCompare(y[i]) || (x[i] < y[i] ? -1 : 1);
+    return x.length - y.length;
+  });
+  return names
+    .map((tag, i) => ({ tag, count: totals.get(tag)!, depth: key(tag).length - 1, parent: !!names[i + 1]?.startsWith(tag + "/") }))
+    .filter((r) => ![...collapsed].some((c) => r.tag.startsWith(c + "/")));
 }

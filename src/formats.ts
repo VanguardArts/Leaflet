@@ -6,15 +6,17 @@
 //   Export: Netscape HTML, Leaflet JSON (lossless, includes trash),
 //           CSV (Raindrop-compatible columns), Markdown.
 
-import type { Library, Node } from "./model";
-import { allBookmarks, makeBookmark, makeFolder, parseTags, walk } from "./model";
+import type { Highlight, Library, Node, SavedSearch } from "./model";
+import { allBookmarks, HIGHLIGHT_COLORS, makeBookmark, makeFolder, makeId, nowSeconds, parseTags, walk } from "./model";
 import { parseNetscape, serializeNetscape } from "./parser";
+import { serializeSharePage, type ShareOptions } from "./share-page";
 import { safeUrl } from "./urls";
 
-export type ExportFormat = "html" | "json" | "csv" | "md";
+export type ExportFormat = "html" | "page" | "json" | "csv" | "md";
 
 export const EXPORT_FORMATS: { id: ExportFormat; label: string; ext: string; mime: string }[] = [
   { id: "html", label: "Netscape HTML (browsers, Raindrop, …)", ext: "html", mime: "text/html" },
+  { id: "page", label: "Web page to share or publish", ext: "html", mime: "text/html" },
   { id: "json", label: "Leaflet JSON backup (lossless)", ext: "json", mime: "application/json" },
   { id: "csv", label: "CSV spreadsheet", ext: "csv", mime: "text/csv" },
   { id: "md", label: "Markdown", ext: "md", mime: "text/markdown" },
@@ -31,18 +33,34 @@ export function serializeJson(lib: Library): string {
   return JSON.stringify({ format: JSON_FORMAT, version: JSON_VERSION, exportedAt: new Date().toISOString(), ...lib }, null, 2);
 }
 
-function reviveNode(raw: any): Node | null {
+function reviveHighlights(raw: unknown): Highlight[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x) => x && typeof x.text === "string" && x.text)
+    .map((x) => ({
+      id: typeof x.id === "string" && x.id ? x.id : makeId(),
+      text: x.text,
+      color: HIGHLIGHT_COLORS.includes(x.color) ? x.color : "yellow",
+      created: Number(x.created) || nowSeconds(),
+      ...(typeof x.note === "string" && x.note ? { note: x.note } : {}),
+    }));
+}
+
+/** Validate one node read from a file or another device. */
+export function reviveNode(raw: any): Node | null {
   if (!raw || typeof raw !== "object") return null;
   const isF = raw.type === "folder" || Array.isArray(raw.children) && raw.children.length > 0 && !raw.url;
   const node: Node = isF ? makeFolder(String(raw.title ?? "Untitled")) : makeBookmark(String(raw.title ?? raw.url ?? ""), String(raw.url ?? ""));
   if (typeof raw.id === "string" && raw.id) node.id = raw.id;
-  for (const k of ["addDate", "lastModified", "lastVisit", "checkedAt"] as const) {
+  for (const k of ["addDate", "lastModified", "lastVisit", "checkedAt", "remindAt", "archivedAt"] as const) {
     if (typeof raw[k] === "number") node[k] = raw[k];
   }
-  for (const k of ["icon", "note", "excerpt", "cover", "color"] as const) {
+  for (const k of ["icon", "note", "excerpt", "cover", "color", "emoji", "file"] as const) {
     if (typeof raw[k] === "string" && raw[k]) node[k] = raw[k];
   }
   if (Array.isArray(raw.tags)) node.tags = raw.tags.map(String);
+  const highlights = reviveHighlights(raw.highlights);
+  if (highlights.length) node.highlights = highlights;
   if (raw.favorite) node.favorite = true;
   if (raw.broken) node.broken = true;
   if (isF && Array.isArray(raw.children)) {
@@ -60,7 +78,11 @@ export function parseJson(text: string): Library | null {
   }
   // Leaflet backup
   if (data && Array.isArray(data.forest)) {
+    const searches: SavedSearch[] = (Array.isArray(data.searches) ? data.searches : [])
+      .filter((s: any) => s && typeof s.name === "string" && typeof s.query === "string")
+      .map((s: any) => ({ id: String(s.id || makeId()), name: s.name, query: s.query }));
     return {
+      ...(searches.length ? { searches } : {}),
       forest: data.forest.map(reviveNode).filter(Boolean),
       trash: Array.isArray(data.trash)
         ? data.trash
@@ -98,7 +120,7 @@ const iso = (s?: number) => (s ? new Date(s * 1000).toISOString() : "");
 
 /** Raindrop-compatible columns, so the file round-trips through Raindrop too. */
 export function serializeCsv(forest: Node[]): string {
-  const rows = [["id", "title", "note", "excerpt", "url", "folder", "tags", "created", "cover", "favorite"]];
+  const rows = [["id", "title", "note", "excerpt", "url", "folder", "tags", "created", "cover", "highlights", "favorite"]];
   for (const { node, path } of allBookmarks(forest)) {
     rows.push([
       node.id,
@@ -110,6 +132,7 @@ export function serializeCsv(forest: Node[]): string {
       (node.tags ?? []).join(", "),
       iso(node.addDate),
       node.cover ?? "",
+      (node.highlights ?? []).map((x) => `Highlight:${x.text}${x.note ? `\nNote:${x.note}` : ""}`).join("\n"),
       node.favorite ? "true" : "false",
     ]);
   }
@@ -164,6 +187,7 @@ export function parseCsv(text: string): Node[] | null {
   const iTags = col("tags", "labels", "keywords");
   const iCreated = col("created", "added", "date", "time_added", "add_date", "time");
   const iCover = col("cover", "image");
+  const iHighlights = col("highlights");
   const iFav = col("favorite", "important", "starred");
 
   const forest: Node[] = [];
@@ -203,6 +227,18 @@ export function parseCsv(text: string): Node[] | null {
       if (Number.isFinite(t) && t > 0) b.addDate = Math.floor(t);
     }
     if (iCover >= 0 && r[iCover]) b.cover = r[iCover];
+    if (iHighlights >= 0 && r[iHighlights]) {
+      const found = r[iHighlights]
+        .split(/^Highlight:/m)
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const [text, note] = part.split(/\n\s*Note:/);
+          return { text: text.trim(), note: note?.trim() };
+        });
+      const highlights = reviveHighlights(found);
+      if (highlights.length) b.highlights = highlights;
+    }
     if (iFav >= 0 && /^(true|1|yes)$/i.test(r[iFav] ?? "")) b.favorite = true;
     folderFor(iFolder >= 0 ? r[iFolder] ?? "" : "").push(b);
   }
@@ -223,6 +259,7 @@ export function serializeMarkdown(forest: Node[]): string {
       const star = b.favorite ? " ★" : "";
       out.push(`- [${mdEsc(b.title)}](${b.url.replace(/\)/g, "%29")})${star}${tags}`);
       if (b.note) out.push(`  > ${b.note.replace(/\n/g, "\n  > ")}`);
+      for (const x of b.highlights ?? []) out.push(`  - “${mdEsc(x.text)}”${x.note ? ` (${mdEsc(x.note)})` : ""}`);
     }
     if (loose.length) out.push("");
     for (const f of nodes.filter((n) => n.type === "folder")) {
@@ -282,8 +319,10 @@ export function importAny(text: string, filename = ""): ImportResult | null {
   return null;
 }
 
-export function exportAs(format: ExportFormat, lib: Library): string {
+export function exportAs(format: ExportFormat, lib: Library, page: ShareOptions = { title: "Bookmarks" }): string {
   switch (format) {
+    case "page":
+      return serializeSharePage(lib.forest, page);
     case "html":
       return serializeNetscape(lib.forest);
     case "json":

@@ -64,6 +64,16 @@ src/
   backend.ts   — Tauri command bridge (storage, metadata, link checks) + fallbacks
   actions.ts   — user-level actions (open, enrich, check links, files)
   dialogs.ts   — add / move / export / settings / command palette / help dialogs
+  page-copy.ts — readable page copies: extract and sanitize (pure, tested)
+  pages.ts     — saving copies, searching in them, the reader
+  mark-text.ts — find and mark passages (also used by the extension)
+  reminders.ts — reminder dialog and notifications
+  suggest.ts   — local tag and collection suggestions
+  share-page.ts — export a collection as a web page
+  sync-merge.ts — merging libraries field by field (pure, tested)
+  sync.ts      — reads and writes the shared folder
+  bridge.ts    — answers the browser extension
+  connect-ui.ts — extension and sync sections in Settings
   updater.ts   — update modes and flow (pure, tested)
   updates-ui.ts — connects the updater to Tauri, the toolbar and Settings
   ui.ts        — tiny DOM helpers: h(), toasts, modals, menus
@@ -75,6 +85,9 @@ src-tauri/src/
   lib.rs       — registers plugins + commands
   net.rs       — fetch_page, check_links (reqwest + rustls)
   storage.rs   — load/save library.json atomically, daily backups
+  archive.rs   — saved pages, files, and the shared sync folder
+  bridge.rs    — local HTTP server for the browser extension, pairing
+extension/     — browser extension; `npm run extension` builds it
 tests/         — Vitest suites (run with `npm test`)
 ```
 

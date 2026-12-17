@@ -2,17 +2,18 @@
 // search filtering and sorting. Pure functions over the library so they are
 // easy to test.
 
-import type { Library, Node, TrashEntry } from "./model";
-import { allBookmarks, findById, nowSeconds, pathTo } from "./model";
-import { matchNode, type Term } from "./search";
+import type { Library, Node, SavedSearch, TrashEntry } from "./model";
+import { allBookmarks, findById, nowSeconds, pathTo, walk } from "./model";
+import { matchNode, parseQuery, type Term } from "./search";
 import { domainOf, normalizeUrl } from "./urls";
 
-export type SmartView = "all" | "unsorted" | "favorites" | "recent" | "untagged" | "duplicates" | "broken" | "trash";
+export type SmartView = "all" | "unsorted" | "favorites" | "recent" | "reminders" | "highlights" | "untagged" | "duplicates" | "broken" | "trash";
 
 export type View =
   | { kind: SmartView }
   | { kind: "collection"; id: string }
-  | { kind: "tag"; tag: string };
+  | { kind: "tag"; tag: string }
+  | { kind: "search"; id: string };
 
 export type SortMode = "manual" | "newest" | "oldest" | "title" | "title-desc" | "domain" | "visited";
 
@@ -31,6 +32,8 @@ export const SMART_VIEWS: { kind: SmartView; label: string }[] = [
   { kind: "unsorted", label: "Unsorted" },
   { kind: "favorites", label: "Favorites" },
   { kind: "recent", label: "Recently added" },
+  { kind: "highlights", label: "Highlights" },
+  { kind: "reminders", label: "Reminders" },
   { kind: "untagged", label: "Untagged" },
   { kind: "duplicates", label: "Duplicates" },
   { kind: "broken", label: "Broken links" },
@@ -53,6 +56,8 @@ export interface ViewOptions {
   sort: SortMode;
   /** In a collection, also show bookmarks from sub-collections. */
   includeNested: boolean;
+  /** Hits inside saved page copies: term → bookmark ids. */
+  contentHits?: Map<string, Set<string>>;
 }
 
 /** Map of normalized URL → number of bookmarks with it (only > 1 kept). */
@@ -63,6 +68,10 @@ export function duplicateKeys(forest: Node[]): Set<string> {
     counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return new Set([...counts].filter(([, c]) => c > 1).map(([k]) => k));
+}
+
+export function savedSearch(lib: Library, id: string): SavedSearch | undefined {
+  return lib.searches?.find((s) => s.id === id);
 }
 
 function baseItems(lib: Library, view: View, includeNested: boolean): Item[] {
@@ -78,6 +87,12 @@ function baseItems(lib: Library, view: View, includeNested: boolean): Item[] {
       const cutoff = nowSeconds() - RECENT_DAYS * 86400;
       return all().filter((i) => (i.node.addDate ?? 0) >= cutoff);
     }
+    case "highlights":
+      return all().filter((i) => i.node.highlights?.length);
+    case "reminders":
+      return all().filter((i) => i.node.remindAt).sort((a, b) => a.node.remindAt! - b.node.remindAt!);
+    case "search":
+      return computeItems(lib, { kind: "all" }, { terms: parseQuery(savedSearch(lib, view.id)?.query ?? ""), sort: "manual", includeNested });
     case "untagged":
       return all().filter((i) => !i.node.tags?.length);
     case "broken":
@@ -104,8 +119,10 @@ function baseItems(lib: Library, view: View, includeNested: boolean): Item[] {
   }
 }
 
+const collator = new Intl.Collator();
+
 function compare(sort: SortMode): ((a: Item, b: Item) => number) | null {
-  const t = (i: Item) => i.node.title.toLocaleLowerCase();
+  const byTitle = (a: Item, b: Item) => collator.compare(a.node.title, b.node.title);
   switch (sort) {
     case "manual":
       return null;
@@ -114,11 +131,11 @@ function compare(sort: SortMode): ((a: Item, b: Item) => number) | null {
     case "oldest":
       return (a, b) => (a.node.addDate ?? 0) - (b.node.addDate ?? 0);
     case "title":
-      return (a, b) => t(a).localeCompare(t(b));
+      return byTitle;
     case "title-desc":
-      return (a, b) => t(b).localeCompare(t(a));
+      return (a, b) => byTitle(b, a);
     case "domain":
-      return (a, b) => domainOf(a.node.url).localeCompare(domainOf(b.node.url)) || t(a).localeCompare(t(b));
+      return (a, b) => domainOf(a.node.url).localeCompare(domainOf(b.node.url)) || byTitle(a, b);
     case "visited":
       return (a, b) => (b.node.lastVisit ?? 0) - (a.node.lastVisit ?? 0);
   }
@@ -131,7 +148,7 @@ export function computeItems(lib: Library, view: View, opts: ViewOptions): Item[
     const needsDupes = opts.terms.some((t) => t.field === "is" && (t.value === "duplicate" || t.value === "dupe"));
     const dupes = needsDupes ? duplicateKeys(lib.forest) : undefined;
     items = items.filter((i) =>
-      matchNode(i.node, opts.terms, { path: i.path, duplicateKeys: dupes, urlKey: normalizeUrl }),
+      matchNode(i.node, opts.terms, { path: i.path, duplicateKeys: dupes, urlKey: normalizeUrl, contentHits: opts.contentHits }),
     );
   }
   if (view.kind === "duplicates") {
@@ -145,28 +162,45 @@ export function computeItems(lib: Library, view: View, opts: ViewOptions): Item[
 
 /** Number of items in each smart view (for sidebar badges). */
 export function smartCounts(lib: Library): Record<SmartView, number> {
-  const all = allBookmarks(lib.forest);
-  const cutoff = nowSeconds() - RECENT_DAYS * 86400;
-  const keys = duplicateKeys(lib.forest);
-  return {
-    all: all.length,
-    unsorted: lib.forest.filter((n) => n.type === "bookmark").length,
-    favorites: all.filter((i) => i.node.favorite).length,
-    recent: all.filter((i) => (i.node.addDate ?? 0) >= cutoff).length,
-    untagged: all.filter((i) => !i.node.tags?.length).length,
-    duplicates: keys.size ? all.filter((i) => keys.has(normalizeUrl(i.node.url))).length : 0,
-    broken: all.filter((i) => i.node.broken).length,
+  const counts: Record<SmartView, number> = {
+    all: 0,
+    unsorted: 0,
+    favorites: 0,
+    recent: 0,
+    highlights: 0,
+    reminders: 0,
+    untagged: 0,
+    duplicates: 0,
+    broken: 0,
     trash: lib.trash.length,
   };
+  const cutoff = nowSeconds() - RECENT_DAYS * 86400;
+  const perUrl = new Map<string, number>();
+  walk(lib.forest, (n, path) => {
+    if (n.type !== "bookmark") return;
+    counts.all++;
+    if (!path.length) counts.unsorted++;
+    if (n.favorite) counts.favorites++;
+    if ((n.addDate ?? 0) >= cutoff) counts.recent++;
+    if (n.highlights?.length) counts.highlights++;
+    if (n.remindAt) counts.reminders++;
+    if (!n.tags?.length) counts.untagged++;
+    if (n.broken) counts.broken++;
+    const key = normalizeUrl(n.url);
+    perUrl.set(key, (perUrl.get(key) ?? 0) + 1);
+  });
+  for (const c of perUrl.values()) if (c > 1) counts.duplicates += c;
+  return counts;
 }
 
 export function viewKey(v: View): string {
-  return v.kind === "collection" ? `c:${v.id}` : v.kind === "tag" ? `t:${v.tag}` : v.kind;
+  return v.kind === "collection" ? `c:${v.id}` : v.kind === "tag" ? `t:${v.tag}` : v.kind === "search" ? `s:${v.id}` : v.kind;
 }
 
 export function viewTitle(lib: Library, v: View): string {
   if (v.kind === "collection") return findById(lib.forest, v.id)?.node.title ?? "Collection";
   if (v.kind === "tag") return `#${v.tag}`;
+  if (v.kind === "search") return savedSearch(lib, v.id)?.name ?? "Saved search";
   return SMART_VIEWS.find((s) => s.kind === v.kind)?.label ?? "";
 }
 

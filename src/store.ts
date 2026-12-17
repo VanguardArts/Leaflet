@@ -3,7 +3,7 @@
 // All changes to the library go through `mutate()`, which snapshots the
 // library for undo, runs the change, schedules a save, and notifies the UI.
 
-import type { Library, Node } from "./model";
+import type { Highlight, Library, Node } from "./model";
 import {
   allBookmarks,
   cloneLibrary,
@@ -15,6 +15,7 @@ import {
   normalizeTag,
   nowSeconds,
   removeNode,
+  snapshotLibrary,
   walk,
 } from "./model";
 import { parseQuery, type Term } from "./search";
@@ -41,6 +42,12 @@ export interface Settings {
   trashDays: number;
   /** How the desktop app updates itself. Opt-in: manual by default. */
   updateMode: UpdateMode;
+  /** Let the browser extension talk to the app on this computer. */
+  extension: boolean;
+  /** Save a readable copy of every new bookmark. */
+  autoArchive: boolean;
+  /** Folder shared with other devices, or "" when sync is off. */
+  syncFolder: string;
 }
 
 const SETTINGS_KEY = "leaflet.settings";
@@ -55,6 +62,9 @@ const DEFAULT_SETTINGS: Settings = {
   confirmFolderDelete: true,
   trashDays: 30,
   updateMode: "manual",
+  extension: true,
+  autoArchive: true,
+  syncFolder: "",
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -108,6 +118,8 @@ export const state = {
   linkedFile: localStorage.getItem(LINKED_FILE_KEY) as string | null,
   /** True when the linked file is behind the library. */
   fileDirty: false,
+  /** Text-search hits inside saved page copies: term → bookmark ids. */
+  contentHits: new Map<string, Set<string>>() as Map<string, Set<string>>,
   /** Last persistence error, shown in the status bar. */
   saveError: null as string | null,
 };
@@ -163,9 +175,17 @@ export function setLinkedFile(path: string | null): void {
   else localStorage.removeItem(LINKED_FILE_KEY);
 }
 
+let contentSearchHook: ((terms: string[]) => void) | null = null;
+/** Main wires the search inside saved page copies here. */
+export function setContentSearchHook(fn: (terms: string[]) => void): void {
+  contentSearchHook = fn;
+}
+
 export function setQuery(q: string): void {
   state.query = q;
   state.terms = parseQuery(q);
+  state.contentHits = new Map();
+  contentSearchHook?.(state.terms.filter((t) => t.field === "text").map((t) => t.value));
   notify();
 }
 
@@ -174,6 +194,7 @@ export function setQuery(q: string): void {
 // ---------------------------------------------------------------------------
 
 interface Snapshot {
+  /** Shares unchanged nodes with its neighbours: clone before use. */
   lib: Library;
   label: string;
 }
@@ -190,7 +211,7 @@ export const redoLabel = () => redoStack[redoStack.length - 1]?.label;
  * changed" (the snapshot is discarded).
  */
 export function mutate(label: string, fn: (lib: Library) => void | boolean): boolean {
-  const before = cloneLibrary(state.lib);
+  const before = snapshotLibrary(state.lib, undoStack[undoStack.length - 1]?.lib);
   const result = fn(state.lib);
   if (result === false) return false;
   undoStack.push({ lib: before, label });
@@ -203,8 +224,8 @@ export function mutate(label: string, fn: (lib: Library) => void | boolean): boo
 export function undo(): string | null {
   const snap = undoStack.pop();
   if (!snap) return null;
-  redoStack.push({ lib: cloneLibrary(state.lib), label: snap.label });
-  state.lib = snap.lib;
+  redoStack.push({ lib: snapshotLibrary(state.lib, snap.lib), label: snap.label });
+  state.lib = cloneLibrary(snap.lib);
   pruneSelection();
   changed();
   return snap.label;
@@ -213,8 +234,8 @@ export function undo(): string | null {
 export function redo(): string | null {
   const snap = redoStack.pop();
   if (!snap) return null;
-  undoStack.push({ lib: cloneLibrary(state.lib), label: snap.label });
-  state.lib = snap.lib;
+  undoStack.push({ lib: snapshotLibrary(state.lib, snap.lib), label: snap.label });
+  state.lib = cloneLibrary(snap.lib);
   pruneSelection();
   changed();
   return snap.label;
@@ -239,7 +260,37 @@ export function setFileSyncHook(fn: () => Promise<void>): void {
   fileSyncHook = fn;
 }
 
+let version = 0;
+/** Goes up with every change to the library. For caching derived data. */
+export const libraryVersion = (): number => version;
+
+/** Cache a value derived from the library until the library changes. */
+export function derived<T>(compute: (lib: Library) => T): () => T {
+  let at = -1;
+  let from: Library | null = null;
+  let value: T;
+  return () => {
+    if (at !== version || from !== state.lib) {
+      value = compute(state.lib);
+      at = version;
+      from = state.lib;
+    }
+    return value;
+  };
+}
+
+let silentTimer: number | undefined;
+/** For background updates: many in a row cause one save and one render. */
+function changedSoon(): void {
+  if (silentTimer !== undefined) return;
+  silentTimer = window.setTimeout(() => {
+    silentTimer = undefined;
+    changed();
+  }, 250);
+}
+
 function changed(): void {
+  version++;
   state.fileDirty = !!state.linkedFile;
   scheduleSave();
   notify();
@@ -252,6 +303,7 @@ function scheduleSave(): void {
 
 export async function persistNow(): Promise<void> {
   window.clearTimeout(saveTimer);
+  if (loadFailed) return;
   try {
     await saveLibraryText(JSON.stringify({ format: "leaflet-library", version: 1, ...state.lib }));
     state.saveError = null;
@@ -263,6 +315,11 @@ export async function persistNow(): Promise<void> {
   notify();
 }
 
+/** Set when the stored library is unreadable, so that it is never overwritten. */
+let loadFailed = false;
+/** False while the stored library could not be read, so nothing may act on the empty one. */
+export const libraryReadable = (): boolean => !loadFailed;
+
 /** Load the library: JSON store first, then the legacy (≤0.3) HTML autosave. */
 export async function loadLibrary(): Promise<void> {
   const text = await loadLibraryText();
@@ -271,8 +328,12 @@ export async function loadLibrary(): Promise<void> {
     if (lib) {
       state.lib = lib;
       purgeOldTrash();
+      version++;
       return;
     }
+    loadFailed = true;
+    state.saveError = "Your library file can't be read. Leaflet won't save over it. Restore a backup in Settings.";
+    return;
   }
   try {
     const legacy = localStorage.getItem(LS_LEGACY_HTML);
@@ -294,9 +355,11 @@ function purgeOldTrash(): void {
 
 /** Replace the library wholesale (e.g. restore a backup). Undoable. */
 export function replaceLibrary(lib: Library, label: string): void {
+  loadFailed = false;
   mutate(label, (l) => {
     l.forest = lib.forest;
     l.trash = lib.trash;
+    l.searches = lib.searches;
   });
   state.selection.clear();
   state.focusId = null;
@@ -307,8 +370,14 @@ export function replaceLibrary(lib: Library, label: string): void {
 // Lookup helpers
 // ---------------------------------------------------------------------------
 
+const nodeIndex = derived((lib) => {
+  const index = new Map<string, Node>();
+  walk(lib.forest, (n) => void index.set(n.id, n));
+  return index;
+});
+
 export function getNode(id: string): Node | null {
-  return findById(state.lib.forest, id)?.node ?? state.lib.trash.find((t) => t.node.id === id)?.node ?? null;
+  return nodeIndex().get(id) ?? findById(state.lib.forest, id)?.node ?? state.lib.trash.find((t) => t.node.id === id)?.node ?? null;
 }
 
 export function isInTrash(id: string): boolean {
@@ -345,6 +414,9 @@ export interface BookmarkInput {
   excerpt?: string;
   cover?: string;
   icon?: string;
+  highlights?: Highlight[];
+  remindAt?: number;
+  file?: string;
 }
 
 export function addBookmark(folderId: string | null, input: BookmarkInput, atTop = true): Node {
@@ -355,6 +427,9 @@ export function addBookmark(folderId: string | null, input: BookmarkInput, atTop
   if (input.excerpt) b.excerpt = input.excerpt;
   if (input.cover) b.cover = input.cover;
   if (input.icon) b.icon = input.icon;
+  if (input.highlights?.length) b.highlights = input.highlights;
+  if (input.remindAt) b.remindAt = input.remindAt;
+  if (input.file) b.file = input.file;
   mutate("Add bookmark", (lib) => {
     const arr = folderChildren(lib, folderId);
     if (atTop) {
@@ -385,7 +460,7 @@ export function addFolder(parentId: string | null, title = "New collection"): No
   return f;
 }
 
-export type NodePatch = Partial<Pick<Node, "title" | "url" | "note" | "tags" | "favorite" | "excerpt" | "cover" | "icon" | "color" | "broken" | "checkedAt" | "lastVisit">>;
+export type NodePatch = Partial<Pick<Node, "title" | "url" | "note" | "tags" | "favorite" | "excerpt" | "cover" | "icon" | "color" | "broken" | "checkedAt" | "lastVisit" | "emoji" | "highlights" | "remindAt" | "archivedAt" | "file">>;
 
 export function updateNode(id: string, patch: NodePatch, label = "Edit"): boolean {
   return mutate(label, () => {
@@ -394,7 +469,7 @@ export function updateNode(id: string, patch: NodePatch, label = "Edit"): boolea
     let changedAny = false;
     for (const [k, v] of Object.entries(patch) as [keyof NodePatch, any][]) {
       const cur = node[k];
-      const same = Array.isArray(v) && Array.isArray(cur) ? v.join("\u0000") === cur.join("\u0000") : cur === v;
+      const same = Array.isArray(v) && Array.isArray(cur) ? JSON.stringify(v) === JSON.stringify(cur) : cur === v;
       if (same) continue;
       if (v === undefined || v === "" || (Array.isArray(v) && v.length === 0) || v === false) delete node[k];
       else (node as any)[k] = v;
@@ -418,7 +493,7 @@ export function patchSilently(id: string, patch: NodePatch): void {
   const node = getNode(id);
   if (!node) return;
   Object.assign(node, patch);
-  changed();
+  changedSoon();
 }
 
 /** Move nodes to the trash (remembering where they came from). */
@@ -566,34 +641,89 @@ export function removeTagFrom(ids: string[], tag: string): void {
   });
 }
 
-/** Rename a tag everywhere (merging into an existing tag if needed). */
+/** Rename a tag everywhere, with its sub-tags (merging into existing tags). */
 export function renameTag(from: string, toRaw: string): void {
   const to = normalizeTag(toRaw);
   if (!to || to === from) return;
+  const swap = (t: string) => (t === from ? to : t.startsWith(from + "/") ? to + t.slice(from.length) : t);
   mutate(`Rename #${from}`, (lib) => {
     let any = false;
     walk(lib.forest, (n) => {
-      if (!n.tags?.includes(from)) return;
-      n.tags = [...new Set(n.tags.map((t) => (t === from ? to : t)))];
+      if (!n.tags?.some((t) => swap(t) !== t)) return;
+      n.tags = [...new Set(n.tags.map(swap))];
       any = true;
     });
     return any;
   });
-  if (state.view.kind === "tag" && state.view.tag === from) state.view = { kind: "tag", tag: to };
+  if (state.view.kind === "tag") state.view = { kind: "tag", tag: swap(state.view.tag) };
 }
 
+/** Delete a tag and its sub-tags from every bookmark. */
 export function deleteTag(tag: string): void {
+  const gone = (t: string) => t === tag || t.startsWith(tag + "/");
   mutate(`Delete #${tag}`, (lib) => {
     let any = false;
     walk(lib.forest, (n) => {
-      if (!n.tags?.includes(tag)) return;
-      n.tags = n.tags.filter((t) => t !== tag);
+      if (!n.tags?.some(gone)) return;
+      n.tags = n.tags.filter((t) => !gone(t));
       if (!n.tags.length) delete n.tags;
       any = true;
     });
     return any;
   });
-  if (state.view.kind === "tag" && state.view.tag === tag) state.view = { kind: "all" };
+  if (state.view.kind === "tag" && gone(state.view.tag)) state.view = { kind: "all" };
+}
+
+// ---------------------------------------------------------------------------
+// Highlights & saved searches
+// ---------------------------------------------------------------------------
+
+export function addHighlight(id: string, input: { text: string; color?: Highlight["color"]; note?: string }): Highlight | null {
+  const text = input.text.replace(/\s+/g, " ").trim().slice(0, 5000);
+  const node = getNode(id);
+  if (!node || node.type !== "bookmark" || !text) return null;
+  const same = node.highlights?.find((x) => x.text === text);
+  if (same) return same;
+  const hl: Highlight = { id: makeId(), text, color: input.color ?? "yellow", created: nowSeconds() };
+  if (input.note?.trim()) hl.note = input.note.trim();
+  updateNode(id, { highlights: [...(node.highlights ?? []), hl] }, "Save highlight");
+  return hl;
+}
+
+export function updateHighlight(id: string, highlightId: string, patch: Partial<Pick<Highlight, "color" | "note">>): void {
+  const next = (getNode(id)?.highlights ?? []).map((x) => {
+    if (x.id !== highlightId) return x;
+    const y = { ...x, ...patch };
+    if (!y.note) delete y.note;
+    return y;
+  });
+  updateNode(id, { highlights: next }, "Edit highlight");
+}
+
+export function removeHighlight(id: string, highlightId: string): void {
+  updateNode(id, { highlights: (getNode(id)?.highlights ?? []).filter((x) => x.id !== highlightId) }, "Delete highlight");
+}
+
+export function saveSearch(name: string, query: string): void {
+  mutate("Save search", (lib) => {
+    lib.searches = [...(lib.searches ?? []).filter((s) => s.name !== name), { id: makeId(), name, query }];
+  });
+}
+
+export function deleteSearch(id: string): void {
+  mutate("Delete saved search", (lib) => {
+    if (!lib.searches?.some((s) => s.id === id)) return false;
+    lib.searches = lib.searches.filter((s) => s.id !== id);
+  });
+}
+
+/** Replace the library with a merged copy from another device. Not undoable. */
+export function adoptLibrary(lib: Library): void {
+  state.lib = lib;
+  undoStack.length = 0;
+  redoStack.length = 0;
+  pruneSelection();
+  changed();
 }
 
 /**
@@ -625,6 +755,8 @@ export function mergeDuplicates(): number {
         if (node.tags?.length) keep.tags = [...new Set([...(keep.tags ?? []), ...node.tags])];
         if (node.note && node.note !== keep.note) keep.note = keep.note ? `${keep.note}\n\n${node.note}` : node.note;
         if (node.favorite) keep.favorite = true;
+        if (node.highlights?.length) keep.highlights = [...(keep.highlights ?? []), ...node.highlights];
+        if (node.remindAt && !keep.remindAt) keep.remindAt = node.remindAt;
         for (const k of ["excerpt", "cover", "icon"] as const) if (!keep[k] && node[k]) keep[k] = node[k];
         removeNode(lib.forest, node.id);
         lib.trash.push({ node, parentId, deletedAt: nowSeconds() });

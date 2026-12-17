@@ -113,6 +113,20 @@ export function extractMeta(html: string, baseUrl: string): PageMeta {
   return { title: clean(title), description: clean(description), cover, icon };
 }
 
+/** Run a native command that only exists in the desktop app. */
+export async function native<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!isTauri()) throw new Error("This needs the Leaflet desktop app.");
+  return invoke<T>(command, args);
+}
+
+/** Download a whole page, to save a copy of it. */
+export async function fetchFullPage(url: string): Promise<{ html: string; finalUrl: string }> {
+  const page = await native<PageResponse>("fetch_page", { url, full: true });
+  if (page.status >= 400) throw new Error(`The site answered with error ${page.status}`);
+  if (!page.body) throw new Error("That link is not a web page");
+  return { html: page.body, finalUrl: page.finalUrl || url };
+}
+
 /** Fetch metadata for a URL. Returns {} when unavailable (e.g. in a browser). */
 export async function fetchMeta(url: string): Promise<PageMeta> {
   if (!isTauri()) return {};

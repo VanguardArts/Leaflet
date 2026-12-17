@@ -3,6 +3,19 @@
 
 import type { ContentKind } from "./model";
 
+/** Remember results: the same URLs are looked at on every render. */
+function memo<T>(fn: (raw: string) => T): (raw: string) => T {
+  const cache = new Map<string, T>();
+  return (raw) => {
+    const hit = cache.get(raw);
+    if (hit !== undefined) return hit;
+    if (cache.size > 200_000) cache.clear();
+    const value = fn(raw);
+    cache.set(raw, value);
+    return value;
+  };
+}
+
 const TRACKING_PARAMS = /^(utm_[a-z]+|fbclid|gclid|dclid|msclkid|mc_cid|mc_eid|igshid|yclid|_hsenc|_hsmi|ref_src|si)$/i;
 
 /** Parse a URL, tolerating a missing scheme. Returns null if hopeless. */
@@ -29,18 +42,18 @@ export function withScheme(raw: string): string {
 }
 
 /** Hostname without a leading "www.", or "" when the URL can't be parsed. */
-export function domainOf(raw: string): string {
+export const domainOf = memo((raw: string): string => {
   const u = safeUrl(raw);
   if (!u || !u.hostname) return "";
   return u.hostname.replace(/^www\./i, "").toLowerCase();
-}
+});
 
 /**
  * Canonical form used to detect duplicates: lowercase host without "www.",
  * http/https merged, no fragment, no tracking params, sorted query, no
  * trailing slash.
  */
-export function normalizeUrl(raw: string): string {
+export const normalizeUrl = memo((raw: string): string => {
   const u = safeUrl(raw);
   if (!u) return raw.trim().toLowerCase();
   if (u.protocol !== "http:" && u.protocol !== "https:") return u.href;
@@ -54,14 +67,14 @@ export function normalizeUrl(raw: string): string {
   const port = u.port ? `:${u.port}` : "";
   const path = u.pathname.replace(/\/+$/, "");
   return `${host}${port}${path}${query}`;
-}
+});
 
 const VIDEO_HOSTS = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|twitch\.tv|dailymotion\.com|tiktok\.com|nebula\.tv|peertube\.[a-z]+)$/i;
 const AUDIO_HOSTS = /(^|\.)(soundcloud\.com|spotify\.com|bandcamp\.com|podcasts\.apple\.com)$/i;
 const ARTICLE_HOSTS = /(^|\.)(medium\.com|substack\.com|dev\.to|wikipedia\.org|news\.ycombinator\.com|hashnode\.dev|nytimes\.com|theguardian\.com|bbc\.co\.uk|arstechnica\.com)$/i;
 
 /** Best-effort content type from the URL alone. */
-export function detectKind(raw: string): ContentKind {
+export const detectKind = memo((raw: string): ContentKind => {
   const u = safeUrl(raw);
   if (!u) return "link";
   const host = u.hostname.toLowerCase();
@@ -74,7 +87,7 @@ export function detectKind(raw: string): ContentKind {
     return "article";
   }
   return "link";
-}
+});
 
 /** The site's own favicon location (no third-party favicon service). */
 export function faviconUrl(raw: string): string | null {

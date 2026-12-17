@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Leaflet</title><link rel="stylesheet" href="style.css"></head>
+<body class="popup">
+<header><img src="icons/48.png" alt=""><strong id="heading">Leaflet</strong><button id="settings" class="link" type="button">Settings</button></header>
+<p id="loading" class="muted">One moment…</p>
+<div id="connect" hidden>
+  <p>Connect this browser to the Leaflet app on your computer to start saving.</p>
+  <button id="connect-button" class="btn primary" type="button">Connect</button>
+</div>
+<form id="form" hidden autocomplete="off">
+  <label><span>Title</span><input id="title" type="text"></label>
+  <label class="picker"><span>Collection</span><input id="folder" type="text" role="combobox" aria-expanded="false" aria-controls="folders" aria-autocomplete="list"><div id="folders" role="listbox" hidden></div></label>
+  <label><span>Tags, separated by commas</span><input id="tags" type="text" spellcheck="false"></label>
+  <div id="tag-hints"></div>
+  <label><span>Note</span><textarea id="note" rows="2"></textarea></label>
+  <label class="check"><input id="favorite" type="checkbox">Favorite</label>
+  <div id="highlights"></div>
+  <div class="row"><button id="save" class="btn primary" type="submit">Save</button><button id="highlight" class="btn" type="button" hidden>Highlight selection</button><span class="spacer"></span><button id="remove" class="link danger" type="button" hidden>Remove</button></div>
+</form>
+<p id="message" role="status"></p>
+<footer id="more" hidden><button id="all-tabs" class="link" type="button">Save all tabs in this window</button></footer>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -18,6 +18,11 @@ Download the installer for your platform from the assets below.
 - **`.deb`** — Debian / Ubuntu / Mint: `sudo apt install ./Leaflet_*_amd64.deb`
 - **`.rpm`** — Fedora / RHEL / openSUSE: `sudo dnf install ./Leaflet-*.x86_64.rpm`
 
+### 🧩 Browser extension
+- **`chrome-extension.zip`** for Chrome, Edge, Brave and other Chromium browsers,
+  **`firefox-extension.zip`** for Firefox. See
+  [how to install it](https://github.com/VanguardArts/Leaflet/blob/{{TAG}}/extension/README.md).
+
 **Usage** — see the [README](https://github.com/VanguardArts/Leaflet#readme).
 **What's new** — see the [CHANGELOG](https://github.com/VanguardArts/Leaflet/blob/main/CHANGELOG.md).
 

@@ -6,7 +6,8 @@
 //   site:github.com        domain (sub-domains included)
 //   type:video             link | article | video | image | document | audio
 //   is:favorite            also is:fav, is:starred, is:broken, is:untagged,
-//                          is:duplicate, is:unvisited, is:noted
+//                          is:duplicate, is:unvisited, is:noted,
+//                          is:highlighted, is:archived, is:reminder, is:file
 //   in:"Reading list"      inside a collection whose name contains the text
 //   after:2024-01-01  before:2024-06-30   added date
 //   -word  -#tag  -site:x  negate any term
@@ -77,16 +78,24 @@ export interface MatchContext {
   duplicateKeys?: Set<string>;
   /** Normalizer, supplied by the caller to avoid recomputation. */
   urlKey?: (url: string) => string;
+  /** Hits inside saved page copies: term → bookmark ids. */
+  contentHits?: Map<string, Set<string>>;
 }
 
 function testTerm(node: Node, term: Term, ctx: MatchContext): boolean {
   const v = term.value;
   switch (term.field) {
     case "text": {
-      const hay = [node.title, node.url, node.note ?? "", node.excerpt ?? "", (node.tags ?? []).join(" ")]
-        .join("\n")
-        .toLowerCase();
-      return hay.includes(v);
+      const has = (s: string | undefined) => !!s && s.toLowerCase().includes(v);
+      return (
+        has(node.title) ||
+        has(node.url) ||
+        has(node.note) ||
+        has(node.excerpt) ||
+        !!node.tags?.some(has) ||
+        !!node.highlights?.some((x) => has(x.text) || has(x.note)) ||
+        !!ctx.contentHits?.get(v)?.has(node.id)
+      );
     }
     case "tag":
       return (node.tags ?? []).some((t) => t === v || t.startsWith(v + "/"));
@@ -119,6 +128,15 @@ function testTerm(node: Node, term: Term, ctx: MatchContext): boolean {
         case "noted":
         case "note":
           return !!node.note;
+        case "highlighted":
+          return !!node.highlights?.length;
+        case "archived":
+        case "saved":
+          return !!node.archivedAt;
+        case "reminder":
+          return !!node.remindAt;
+        case "file":
+          return !!node.file;
         case "unvisited":
           return !node.lastVisit;
         case "duplicate":

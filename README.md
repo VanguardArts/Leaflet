@@ -71,6 +71,19 @@ Prefer to build it yourself? See [Getting started](#-getting-started).
 
 ---
 
+## 🧩 Browser extension
+
+Save pages, links, open tabs and highlights from **Chrome, Edge, Brave and other
+Chromium browsers**, or from **Firefox 140+**. The extension works with Leaflet
+0.6.0 and later and is attached to each release. It is not in the browser stores
+yet, so see [the extension guide](extension/README.md) for how to install it.
+
+The extension talks only to the Leaflet app on the same computer, and only after
+you approve that browser in Leaflet. If Leaflet is closed, what you save waits in
+the browser until you open it.
+
+---
+
 ## 🔄 Updates
 
 Leaflet 0.5.0 and later can update itself. Choose how in **Settings → Updates**:
@@ -137,13 +150,16 @@ your platform. This **permanently removes your library and its backups**. A
 ## ✨ Features
 
 **Organize**
-- **Nested collections** with colors and descriptions, in a collapsible sidebar
+- **Nested collections** with colors, emoji icons and descriptions, in a collapsible sidebar
   tree. Drag to reorder or nest them.
-- **Tags** on every bookmark, with autocomplete, a sidebar tag list, and
-  rename / merge / delete across the whole library.
+- **Tags** on every bookmark, with autocomplete, nesting (`dev/rust`), a sidebar
+  tag tree, and rename / merge / delete across the whole library.
+- **Suggestions** for tags and the collection, worked out on your device from how
+  you filed similar links.
 - **Notes & favorites**: attach a note to any link and star the important ones.
 - **Smart views**: All bookmarks, Unsorted, Favorites, Recently added,
-  Untagged, Duplicates, Broken links, and Trash.
+  Highlights, Reminders, Untagged, Duplicates, Broken links, and Trash.
+- **Files**: keep PDFs, images, e-books and other files next to your links.
 - **Bulk editing**: <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click or
   <kbd>Shift</kbd>+<kbd>↑↓</kbd> to select many, then move, tag, favorite,
   open, copy, re-check or delete them at once.
@@ -162,11 +178,23 @@ your platform. This **permanently removes your library and its backups**. A
   see the type, dates, last-opened time and link-check status. With nothing
   selected, it shows library stats, top sites and popular tags.
 
+**Read**
+- **Saved copies**: Leaflet keeps a clean, readable copy of the pages you save,
+  images included, so they survive when the site does not. Pages saved through
+  the extension are copied as you saw them, even behind a login.
+- **Reader** with **highlights** in five colors and notes. Highlights made in the
+  browser show up here, and the other way round.
+- **Reminders** for links you want to come back to. They appear while Leaflet is
+  running; missed ones appear at the next start.
+
 **Find**
 - **Search with operators**: `#tag`, `site:`, `type:video|article|image|document|audio`,
-  `is:favorite|broken|untagged|duplicate|noted|unvisited`, `in:collection`,
+  `is:favorite|broken|untagged|duplicate|noted|unvisited|highlighted|archived|reminder|file`, `in:collection`,
   `after:` / `before:` dates, `"exact phrases"` and `-negation`. Search covers
-  titles, URLs, notes, descriptions and tags, and highlights the hits.
+  titles, URLs, notes, descriptions, tags, highlights and the text of saved
+  copies.
+- **Saved searches** that stay in the sidebar.
+- **Large libraries**: tested with 5,500 and 55,000 bookmarks.
 - **Command palette** (<kbd>Ctrl</kbd>+<kbd>K</kbd>): jump to any collection,
   tag, bookmark or action.
 
@@ -179,6 +207,13 @@ your platform. This **permanently removes your library and its backups**. A
 - **Undo / redo** for every change (100 steps), **automatic saving** to the
   app-data folder, and **daily rotating backups** (last 14 days, restorable from
   Settings).
+
+**Sync and share**
+- **Sync between computers** through a folder you already share with Syncthing,
+  Nextcloud, Dropbox or similar, with no account. Changes made on two computers
+  are merged field by field.
+- **Share a collection** as a single web page with a search box, ready to send or
+  upload. Notes and highlights stay out unless you include them.
 
 **Import / export**
 - **Import** browser HTML (Chrome, Firefox, Safari, Edge…), **Raindrop.io**,
@@ -207,6 +242,7 @@ your platform. This **permanently removes your library and its backups**. A
 | Save links from the clipboard | <kbd>Ctrl</kbd> + <kbd>V</kbd> (outside a text field) |
 | Move through bookmarks | <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>J</kbd> <kbd>K</kbd> (add <kbd>Shift</kbd> to extend) |
 | Open selected | <kbd>Enter</kbd> (or double-click / middle-click) |
+| Read the saved copy | <kbd>R</kbd> |
 | Edit title · favorite · tag · move | <kbd>E</kbd> · <kbd>F</kbd> · <kbd>T</kbd> · <kbd>M</kbd> |
 | Move to trash | <kbd>Delete</kbd> |
 | Select all | <kbd>Ctrl</kbd> + <kbd>A</kbd> |
@@ -241,6 +277,14 @@ your platform. This **permanently removes your library and its backups**. A
 </p>
 
 <table>
+  <tr>
+    <td><img src="docs/screenshots/highlights.png" alt="Leaflet — Highlights, reminders and nested tags" /></td>
+    <td align="center"><img src="docs/screenshots/extension.png" width="300" alt="Leaflet — Browser extension" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Highlights, reminders, saved searches and nested tags</sub></td>
+    <td align="center"><sub>The browser extension</sub></td>
+  </tr>
   <tr>
     <td><img src="docs/screenshots/search.png" alt="Leaflet — Search with operators" /></td>
     <td><img src="docs/screenshots/command-palette.png" alt="Leaflet — Command palette" /></td>
@@ -295,7 +339,8 @@ backups need the native desktop app (they run in the Rust backend).
 ### Run the tests
 
 ```bash
-npm run check                                   # type-check + frontend tests
+npm run check                                   # type-check + frontend and extension tests
+npm run extension                               # build the extension into extension/dist/
 cargo test --manifest-path src-tauri/Cargo.toml # backend tests
 cargo test --manifest-path src-tauri/Cargo.toml -- --ignored  # live-network smoke test
 ```
@@ -325,10 +370,14 @@ Installers/bundles for your platform are written to `src-tauri/target/release/bu
 - **TypeScript** (strict) + **Vite** — frontend tooling
 - **Hand-built CSS design system** — no UI framework; a small, auditable,
   dependency-light codebase
-- **No telemetry, no accounts, no cloud.** Your library never leaves your
-  machine. Network requests go only to the sites you bookmark (page previews,
-  favicons and link checks) and to GitHub when checking for updates, which is
-  manual unless you choose otherwise. Both can be switched off in Settings.
+- **No telemetry, no accounts, no cloud.** Your library stays on your machine,
+  unless you turn on sync and choose a shared folder. Network requests go only to
+  the sites you bookmark (page previews, favicons, saved copies and link checks)
+  and to GitHub when checking for updates, which is manual unless you choose
+  otherwise. All of these can be switched off in Settings.
+- **The browser connection** listens only on this computer (`127.0.0.1`), refuses
+  web pages, and accepts only browsers you approved. You can disconnect them or
+  switch it off in **Settings → Browser extension**.
 - **Rust backend** (`reqwest` + rustls) for metadata fetching, link checking
   and crash-safe storage
 - **Vitest** for the parser, formats, search, views and store
@@ -339,7 +388,9 @@ Installers/bundles for your platform are written to `src-tauri/target/release/bu
 
 Your library is saved automatically as JSON in the app-data folder
 (`library.json`, plus `backups/library-YYYY-MM-DD.json` for the last 14 days).
-Use **Export** for a portable copy at any time.
+Saved copies of pages are in `pages/` and files you added in `files/`. The daily
+backups cover the library, not those two folders. Use **Export** for a portable
+copy at any time.
 
 Leaflet also reads and writes the **Netscape Bookmark File** format used by
 every browser. It writes the common extensions understood by Raindrop.io,
@@ -366,8 +417,8 @@ version, sync, or edit by hand.
 
 ## 🗺 Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for what's next: browser extension, sync,
-permanent page copies, highlights, sharing and more.
+See [ROADMAP.md](ROADMAP.md) for what's next, including how Leaflet compares with
+Raindrop.io today.
 
 ---
 

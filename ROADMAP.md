@@ -1,34 +1,43 @@
 # Leaflet roadmap
 
-Leaflet 0.4 covers the core of a Raindrop-class bookmark manager: collections,
-tags, notes, favorites, smart views, search operators, previews, duplicate and
-broken-link tools, trash, backups, and wide import/export support. The items
-below are what's left before it's a true flagship, roughly in priority order.
+Leaflet aims to replace Raindrop.io for people who want their bookmarks on their
+own computer. This page says what is still missing, so you can judge whether it
+replaces Raindrop for you.
 
-## Next (0.5)
-- **Browser extension** (Firefox + Chromium, WebExtensions) to save the current
-  tab or a selection in one click, talking to the desktop app over a localhost
-  port protected by a token, or via native messaging.
-- **Virtualized list rendering** so libraries with 50k+ bookmarks scroll
-  smoothly. Today the list renders in pages of 150.
-- **Saved searches** that show up in the sidebar.
-- **Hierarchical tags** (`dev/rust`) with a tree view. The search already treats
-  `#dev` as matching `dev/rust`.
-- **Resizable sidebar and details panel**, plus a compact density setting.
-- **Inline rename** in the sidebar tree, and keyboard navigation of the tree.
-- **Highlights**: save quoted passages with a bookmark (via the extension).
+## Compared with Raindrop.io (December 2026)
+
+| Raindrop feature | Leaflet 0.6 |
+| --- | --- |
+| Collections, tags, notes, favorites, layouts, bulk editing | ✅ |
+| Browser extension, keyboard shortcuts, address bar search | ✅ Chromium and Firefox. Not in the stores yet |
+| Highlights | ✅ with notes |
+| Permanent copies of pages (Pro) | ✅ readable copies, not exact replicas |
+| Search inside pages (Pro) | ✅ for pages with a saved copy. Not inside PDF, EPUB or video transcripts |
+| Reminders (Pro) | ✅ while the app is running |
+| Broken links, duplicates (Pro) | ✅ |
+| Automatic backups (Pro) | ✅ daily, on your computer |
+| File uploads | ✅ stored on your computer, with no limit |
+| Tag and collection suggestions (Pro: AI) | ✅ from your own library, without AI |
+| Sync between devices | ✅ between computers, through a folder you share |
+| Public pages | ✅ as a web page you upload yourself |
+| Mobile apps | ❌ |
+| Web app | ❌ |
+| Collaboration on shared collections | ❌ |
+| AI assistant and semantic search (Pro) | ❌ |
+| Public API and integrations | ❌ |
+| Safari extension | ❌ |
+
+## Next
+- **Extension in the stores**: Chrome Web Store and Firefox Add-ons.
+- **Search inside PDF and EPUB files.**
+- **Mobile companion** built on the same codebase, with a share-sheet target.
+- **Exact page copies** next to the readable ones.
+- **Code signing** for Windows and macOS builds.
 
 ## Later
-- **Permanent copies**: archive a readable snapshot (Readability-style) of each
-  page, stored locally, with **full-text search** over page content.
-- **Reader view** inside the app.
-- **Sync** across devices through a user-chosen folder (Syncthing, Nextcloud,
-  Dropbox…) using CRDT-merged JSON, or an optional self-hostable sync server.
-- **Sharing**: publish a collection as a static HTML page or RSS feed.
-- **Mobile companion** (Tauri mobile) built on the same codebase.
-- **Smart suggestions**: local, privacy-preserving tag and collection
-  suggestions based on domain and title.
-- **Reminders**: "read later" dates on bookmarks.
-- **Direct browser import** that reads Firefox `places.sqlite` and Chrome
-  `Bookmarks` JSON without an export step.
-- **Code signing** for Windows and macOS builds.
+- **RSS feed** for a shared collection.
+- **Resizable sidebar and details panel**, and a compact density setting.
+- **Inline rename** and keyboard navigation in the sidebar tree.
+- **Local semantic search**, if it can run well without sending data anywhere.
+- **Safari extension.**
+- **Documented local API** for scripts and other apps.

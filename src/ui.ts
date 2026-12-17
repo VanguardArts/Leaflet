@@ -129,6 +129,8 @@ export interface ModalHandle {
 }
 
 /** Open a modal dialog. Esc / backdrop click close it (calls onClose). */
+const openModals: HTMLElement[] = [];
+
 export function openModal(title: string, opts: { wide?: boolean; onClose?: () => void; className?: string } = {}): ModalHandle {
   const backdrop = h("div.modal-backdrop", { role: "dialog", "aria-modal": "true", "aria-label": title });
   const card = h("div.modal", { class: [opts.wide ? "wide" : "", opts.className ?? ""].filter(Boolean).join(" ") || undefined });
@@ -144,12 +146,14 @@ export function openModal(title: string, opts: { wide?: boolean; onClose?: () =>
     closed = true;
     document.removeEventListener("keydown", onKey, true);
     backdrop.remove();
+    openModals.splice(openModals.indexOf(backdrop), 1);
     previouslyFocused?.focus?.();
     opts.onClose?.();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
+    // Only the window in front reacts.
+    if (e.key === "Escape" && openModals[openModals.length - 1] === backdrop) {
+      e.stopImmediatePropagation();
       e.preventDefault();
       close();
     }
@@ -160,6 +164,7 @@ export function openModal(title: string, opts: { wide?: boolean; onClose?: () =>
     if (e.target === backdrop) close();
   });
   document.body.appendChild(backdrop);
+  openModals.push(backdrop);
   return { root: card, body, footer, close };
 }
 
