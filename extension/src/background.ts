@@ -18,7 +18,7 @@ interface PageDetails {
 }
 
 /** Runs inside the page. */
-function readPage(withHtml: boolean): PageDetails {
+function readPage(withHtml: boolean, exact: boolean): PageDetails {
   const meta = (...names: string[]) => {
     for (const n of names) {
       const v = document.querySelector(`meta[property="${n}"],meta[name="${n}"]`)?.getAttribute("content")?.trim();
@@ -36,13 +36,35 @@ function readPage(withHtml: boolean): PageDetails {
   let html = "";
   if (withHtml) {
     const copy = document.documentElement.cloneNode(true) as HTMLElement;
-    copy.querySelectorAll("script,style,noscript,svg,iframe,input,textarea,select").forEach((e) => e.remove());
+    if (exact) {
+      // Rules that scripts added are not in the markup, so write them out.
+      const live = document.querySelectorAll("style");
+      const text = (s: CSSStyleSheet | null) => {
+        try {
+          return [...(s?.cssRules ?? [])].map((r) => r.cssText).join("\n");
+        } catch {
+          return "";
+        }
+      };
+      copy.querySelectorAll("style").forEach((e, i) => {
+        if (!e.textContent?.trim()) e.textContent = text(live[i]?.sheet ?? null);
+      });
+      for (const s of document.adoptedStyleSheets ?? []) {
+        const e = document.createElement("style");
+        e.textContent = text(s);
+        copy.querySelector("head")?.append(e);
+      }
+      // What was typed into the page is never kept.
+      copy.querySelectorAll("script,noscript,iframe,input[type=hidden],input[type=password]").forEach((e) => e.remove());
+      copy.querySelectorAll("input").forEach((e) => e.removeAttribute("value"));
+      copy.querySelectorAll("textarea").forEach((e) => (e.textContent = ""));
+    } else copy.querySelectorAll("script,style,noscript,svg,iframe,input,textarea,select").forEach((e) => e.remove());
     if (!copy.querySelector("base")) {
       const base = document.createElement("base");
       base.href = document.baseURI;
       copy.querySelector("head")?.prepend(base);
     }
-    html = copy.outerHTML;
+    html = (exact && document.doctype ? "<!doctype html>" : "") + copy.outerHTML;
     if (html.length > 8_000_000) html = "";
   }
   return {
@@ -55,10 +77,10 @@ function readPage(withHtml: boolean): PageDetails {
   };
 }
 
-async function details(tabId: number | undefined, withHtml: boolean): Promise<Partial<PageDetails>> {
+async function details(tabId: number | undefined, withHtml: boolean, exact = false): Promise<Partial<PageDetails>> {
   if (tabId === undefined) return {};
   try {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: readPage, args: [withHtml] });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: readPage, args: [withHtml, exact] });
     return r?.result ?? {};
   } catch {
     return {}; // pages the browser protects
@@ -94,7 +116,7 @@ async function badge(tabId: number | undefined, text: string, color = "#3c9c1f",
 async function saveTab(tab: Tab, params: Record<string, unknown> = {}) {
   if (!isWeb(tab.url)) throw new Error("Only web pages can be saved");
   const { info } = await load();
-  const { selection: _s, html, ...d } = await details(tab.id, info?.archive !== false);
+  const { selection: _s, html, ...d } = await details(tab.id, info?.archive !== false, info?.exact);
   const out = await change("save", { title: tab.title, ...d, ...(html ? { html } : {}), url: tab.url, ...params });
   await badge(tab.id, out.queued ? "…" : "✓");
   return out;
@@ -103,7 +125,7 @@ async function saveTab(tab: Tab, params: Record<string, unknown> = {}) {
 async function highlight(tab: Tab, fallback = "") {
   if (!isWeb(tab.url)) throw new Error("Only text on web pages can be highlighted");
   const { info } = await load();
-  const { selection, html, ...d } = await details(tab.id, info?.archive !== false);
+  const { selection, html, ...d } = await details(tab.id, info?.archive !== false, info?.exact);
   const text = selection?.trim() || fallback;
   if (!text) throw new Error("Select some text first");
   const out = await change("highlight", { title: tab.title, ...d, ...(html ? { html } : {}), url: tab.url, text });

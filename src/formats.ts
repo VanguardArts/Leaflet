@@ -6,17 +6,19 @@
 //   Export: Netscape HTML, Leaflet JSON (lossless, includes trash),
 //           CSV (Raindrop-compatible columns), Markdown.
 
+import { serializeFeed } from "./feed";
 import type { Highlight, Library, Node, SavedSearch } from "./model";
 import { allBookmarks, HIGHLIGHT_COLORS, makeBookmark, makeFolder, makeId, nowSeconds, parseTags, walk } from "./model";
 import { parseNetscape, serializeNetscape } from "./parser";
 import { serializeSharePage, type ShareOptions } from "./share-page";
 import { safeUrl } from "./urls";
 
-export type ExportFormat = "html" | "page" | "json" | "csv" | "md";
+export type ExportFormat = "rss" | "html" | "page" | "json" | "csv" | "md";
 
 export const EXPORT_FORMATS: { id: ExportFormat; label: string; ext: string; mime: string }[] = [
   { id: "html", label: "Netscape HTML (browsers, Raindrop, …)", ext: "html", mime: "text/html" },
   { id: "page", label: "Web page to share or publish", ext: "html", mime: "text/html" },
+  { id: "rss", label: "RSS feed to publish", ext: "xml", mime: "application/rss+xml" },
   { id: "json", label: "Leaflet JSON backup (lossless)", ext: "json", mime: "application/json" },
   { id: "csv", label: "CSV spreadsheet", ext: "csv", mime: "text/csv" },
   { id: "md", label: "Markdown", ext: "md", mime: "text/markdown" },
@@ -323,6 +325,8 @@ export function exportAs(format: ExportFormat, lib: Library, page: ShareOptions 
   switch (format) {
     case "page":
       return serializeSharePage(lib.forest, page);
+    case "rss":
+      return serializeFeed(lib.forest, page);
     case "html":
       return serializeNetscape(lib.forest);
     case "json":

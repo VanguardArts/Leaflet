@@ -55,7 +55,8 @@ You can change the shortcuts in your browser's extension settings.
   to show your highlights again, is off until you turn it on.
 - Saving a page sends its content to Leaflet, which keeps a readable copy. To
   save only the link, turn off **Save a readable copy of new bookmarks** in
-  Leaflet's settings.
+  Leaflet's settings. With **Also keep an exact copy** on, the page's layout is
+  sent too; hidden fields, passwords and typed text are left out.
 
 ## Build
 

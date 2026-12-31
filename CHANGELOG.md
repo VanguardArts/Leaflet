@@ -4,6 +4,24 @@ All notable changes to Leaflet are documented here. This project follows
 [Semantic Versioning](https://semver.org) and the spirit of
 [Keep a Changelog](https://keepachangelog.com).
 
+## [0.7.0] - Unreleased
+
+### Added
+- **Search inside files**: PDF, EPUB, Word, PowerPoint, OpenDocument, web and text
+  files you added are searched along with everything else. Scanned PDFs without
+  a text layer have no text to find.
+- **Exact copies** of pages, with their own layout, images and fonts. Right-click a
+  bookmark → **View exact copy**, or turn on **Also keep an exact copy** in
+  Settings. Copies contain no scripts and load nothing from the network.
+- **Access for scripts and AI assistants** on the same computer, through a local
+  API and the Model Context Protocol, with tokens that are read-only unless you
+  decide otherwise. See [docs/api.md](docs/api.md).
+- **RSS feed** export for a collection or the whole library.
+
+### Changed
+- Searching from the browser extension also looks inside saved pages and files.
+- Leaflet says so when a page can only be saved with the browser extension.
+
 ## [0.6.0] - 2026-12-31
 
 ### Added

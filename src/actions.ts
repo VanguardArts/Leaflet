@@ -1,6 +1,7 @@
 // Leaflet — user-level actions that combine the store, native backend and UI
 // feedback (toasts, progress dialogs, file pickers).
 
+import { indexFiles } from "./file-text";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
@@ -74,6 +75,7 @@ export async function addFiles(folderId: string | null): Promise<void> {
   }
   if (!nodes.length) return;
   addBookmarks(folderId, nodes, nodes.length > 1 ? `Add ${nodes.length} files` : "Add file");
+  void indexFiles();
   toast(nodes.length === 1 ? "File added" : `${nodes.length} files added`, { label: "Undo", run: () => undo() });
 }
 

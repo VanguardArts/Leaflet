@@ -64,7 +64,8 @@ export function makeCopy(html: string, url: string, savedAt: number): PageCopy {
 
 const BLOCK = /^(P|DIV|LI|H[1-6]|TR|TD|TH|SECTION|ARTICLE|HEADER|FOOTER|BLOCKQUOTE|PRE|BR|DT|DD|FIGCAPTION|UL|OL|TABLE|NAV|MAIN|ASIDE)$/;
 
-function blockText(root: HTMLElement): string {
+/** Text with a space between blocks, but none inside a word that is partly bold. */
+export function blockText(root: HTMLElement): string {
   const parts: string[] = [];
   const visit = (n: ChildNode) => {
     if (n.nodeType === 3) parts.push((n as Text).data);

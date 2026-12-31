@@ -46,6 +46,8 @@ export interface Settings {
   extension: boolean;
   /** Save a readable copy of every new bookmark. */
   autoArchive: boolean;
+  /** Also keep the page with its own layout, images and fonts. */
+  autoExact: boolean;
   /** Folder shared with other devices, or "" when sync is off. */
   syncFolder: string;
 }
@@ -64,6 +66,7 @@ const DEFAULT_SETTINGS: Settings = {
   updateMode: "manual",
   extension: true,
   autoArchive: true,
+  autoExact: false,
   syncFolder: "",
 };
 

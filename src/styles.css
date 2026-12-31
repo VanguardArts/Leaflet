@@ -2658,6 +2658,7 @@ mark.hl-purple { background: color-mix(in srgb, var(--hl-purple) 42%, transparen
 }
 
 /* ---- Reader ---- */
+.modal-backdrop:has(> .exact-modal),
 .modal-backdrop:has(> .reader-modal) {
   align-items: center;
   padding: 0;
@@ -2776,4 +2777,35 @@ select {
   background-size: 5px 5px !important;
   background-repeat: no-repeat !important;
   padding-right: 30px !important;
+}
+.modal.exact-modal {
+  width: min(1400px, calc(100vw - 48px));
+  max-width: none;
+  height: calc(100vh - 48px);
+  max-height: none;
+}
+.exact-modal .modal-body {
+  padding: 0;
+  display: flex;
+  flex: 1 1 auto;
+}
+.exact-frame {
+  flex: 1;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+}
+.token-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.token-row code {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
 }

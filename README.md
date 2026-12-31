@@ -182,6 +182,8 @@ your platform. This **permanently removes your library and its backups**. A
 - **Saved copies**: Leaflet keeps a clean, readable copy of the pages you save,
   images included, so they survive when the site does not. Pages saved through
   the extension are copied as you saw them, even behind a login.
+- **Exact copies** (0.7.0) keep a page with its own layout, images and fonts, in
+  one file that contains no scripts and needs no network.
 - **Reader** with **highlights** in five colors and notes. Highlights made in the
   browser show up here, and the other way round.
 - **Reminders** for links you want to come back to. They appear while Leaflet is
@@ -192,7 +194,8 @@ your platform. This **permanently removes your library and its backups**. A
   `is:favorite|broken|untagged|duplicate|noted|unvisited|highlighted|archived|reminder|file`, `in:collection`,
   `after:` / `before:` dates, `"exact phrases"` and `-negation`. Search covers
   titles, URLs, notes, descriptions, tags, highlights and the text of saved
-  copies.
+  copies. From 0.7.0 it also looks inside PDF, EPUB, Word, PowerPoint,
+  OpenDocument and text files.
 - **Saved searches** that stay in the sidebar.
 - **Large libraries**: tested with 5,500 and 55,000 bookmarks.
 - **Command palette** (<kbd>Ctrl</kbd>+<kbd>K</kbd>): jump to any collection,
@@ -208,12 +211,18 @@ your platform. This **permanently removes your library and its backups**. A
   app-data folder, and **daily rotating backups** (last 14 days, restorable from
   Settings).
 
+**Connect**
+- **Scripts and AI assistants** (0.7.0): a local API and an MCP server let tools you
+  approve search and organize your library, read-only unless you say otherwise.
+  See [the API guide](docs/api.md).
+
 **Sync and share**
 - **Sync between computers** through a folder you already share with Syncthing,
   Nextcloud, Dropbox or similar, with no account. Changes made on two computers
   are merged field by field.
 - **Share a collection** as a single web page with a search box, ready to send or
-  upload. Notes and highlights stay out unless you include them.
+  upload, or as an RSS feed (0.7.0). Notes and highlights stay out unless you
+  include them.
 
 **Import / export**
 - **Import** browser HTML (Chrome, Firefox, Safari, Edge…), **Raindrop.io**,
@@ -375,6 +384,8 @@ Installers/bundles for your platform are written to `src-tauri/target/release/bu
   the sites you bookmark (page previews, favicons, saved copies and link checks)
   and to GitHub when checking for updates, which is manual unless you choose
   otherwise. All of these can be switched off in Settings.
+- **AI assistants only if you connect one.** Leaflet contains no AI. An assistant
+  you give an access token may send what it reads to its own provider.
 - **The browser connection** listens only on this computer (`127.0.0.1`), refuses
   web pages, and accepts only browsers you approved. You can disconnect them or
   switch it off in **Settings → Browser extension**.

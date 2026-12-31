@@ -37,10 +37,15 @@ pub fn run() {
             storage::data_dir,
             archive::save_page,
             archive::read_page,
+            archive::save_exact,
+            archive::read_exact,
+            archive::missing_pages,
             archive::prune_assets,
             archive::search_pages,
             archive::fetch_images,
+            archive::fetch_styles,
             archive::add_file,
+            archive::read_file,
             archive::file_path,
             archive::sync_write,
             archive::sync_read,
@@ -51,6 +56,7 @@ pub fn run() {
             bridge::bridge_stop,
             bridge::bridge_reply,
             bridge::bridge_connections,
+            bridge::bridge_create_token,
             bridge::bridge_disconnect,
         ])
         .run(tauri::generate_context!())

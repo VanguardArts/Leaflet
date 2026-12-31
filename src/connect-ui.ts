@@ -1,18 +1,22 @@
 // Leaflet — Settings sections for the browser extension and for sync.
 
-import { openLink } from "./actions";
+import { copyText, openLink } from "./actions";
 import { isTauri, native } from "./backend";
 import { applyBridgeSetting, bridgeStatus } from "./bridge";
 import { saveSettings, state } from "./store";
 import { syncNow, syncStatus, turnSyncOff, turnSyncOn } from "./sync";
-import { formatDate, h, relativeTime } from "./ui";
+import { formatDate, h, openModal, relativeTime, toast } from "./ui";
 
 export const EXTENSION_HELP = "https://github.com/VanguardArts/Leaflet/blob/main/extension/README.md";
+
+const API_HELP = "https://github.com/VanguardArts/Leaflet/blob/main/docs/api.md";
 
 interface Connection {
   id: string;
   name: string;
   created: number;
+  app: boolean;
+  readOnly: boolean;
 }
 
 export function extensionSettings(): HTMLElement[] {
@@ -21,7 +25,7 @@ export function extensionSettings(): HTMLElement[] {
   const status = h("p.muted");
   const draw = async () => {
     status.textContent = bridgeStatus.error ?? (bridgeStatus.port ? "Ready. Open the extension in your browser and choose Connect." : "Off. Links you save wait in the browser until you turn this on.");
-    const found = bridgeStatus.port ? await native<Connection[]>("bridge_connections") : [];
+    const found = bridgeStatus.port ? (await native<Connection[]>("bridge_connections")).filter((c) => !c.app) : [];
     list.replaceChildren(
       ...found.map((c) =>
         h(
@@ -48,6 +52,77 @@ export function extensionSettings(): HTMLElement[] {
     list,
     h("div.row-inline", {}, h("button.btn.secondary", { type: "button", textContent: "Get the extension", onclick: () => void openLink(EXTENSION_HELP) })),
   ];
+}
+
+/** Access tokens for scripts and AI assistants. */
+export function tokenSettings(): HTMLElement[] {
+  if (!isTauri()) return [];
+  const list = h("div.connections");
+  const draw = async () => {
+    const found = (await native<Connection[]>("bridge_connections")).filter((c) => c.app);
+    list.replaceChildren(
+      ...found.map((c) =>
+        h(
+          "div.connection",
+          {},
+          h("span", {}, h("strong", { textContent: c.name }), h("small.muted", { textContent: ` ${c.readOnly ? "read-only" : "can make changes"}, created ${formatDate(c.created)}` })),
+          h("button.btn.secondary.small", { type: "button", textContent: "Revoke", onclick: async () => (await native("bridge_disconnect", { id: c.id }), draw()) }),
+        ),
+      ),
+    );
+  };
+  void draw();
+  return [
+    h("h3.settings-h", { textContent: "Scripts and AI assistants" }),
+    h("p.muted", { textContent: "Create an access token to let a script, or an assistant such as Claude, search and organize your bookmarks. An assistant may send what it reads to its own provider." }),
+    list,
+    h(
+      "div.row-inline",
+      {},
+      h("button.btn.secondary", {
+        type: "button",
+        textContent: "Create access token…",
+        onclick: () => (bridgeStatus.port ? tokenDialog(draw) : toast("Turn on “Allow the browser extension to connect” first.")),
+      }),
+      h("button.btn.secondary", { type: "button", textContent: "How to use it", onclick: () => void openLink(API_HELP) }),
+    ),
+  ];
+}
+
+function tokenDialog(done: () => void): void {
+  const m = openModal("Create access token");
+  const name = h("input", { type: "text", value: "Claude", maxLength: 60 });
+  const write = h("input", { type: "checkbox" });
+  const create = h("button.btn.primary", { type: "button", textContent: "Create" });
+  m.body.append(
+    h("label.field", {}, h("span.field-label", { textContent: "Name" }), name),
+    h("label.check", {}, write, h("span", { textContent: "Allow it to add, change and trash bookmarks" })),
+  );
+  m.footer.append(create);
+  create.addEventListener("click", async () => {
+    let token: string;
+    try {
+      token = await native<string>("bridge_create_token", { name: name.value, readOnly: !write.checked });
+    } catch (e) {
+      return toast(String(e));
+    }
+    const url = `http://127.0.0.1:${bridgeStatus.port}/mcp`;
+    const row = (label: string, value: string) =>
+      h(
+        "div.field",
+        {},
+        h("span.field-label", { textContent: label }),
+        h("div.token-row", {}, h("code", { textContent: value }), h("button.btn.secondary.small", { type: "button", textContent: "Copy", onclick: () => void copyText(value, label) })),
+      );
+    m.body.replaceChildren(
+      h("p.muted", { textContent: "Copy it now: it is not shown again. Anyone who has it can use your library from this computer." }),
+      row("Token", token),
+      row("Assistant address (MCP)", url),
+      row("Command for Claude Code", `claude mcp add --transport http leaflet ${url} --header "Authorization: Bearer ${token}"`),
+    );
+    create.replaceWith(h("button.btn.primary", { type: "button", textContent: "Done", onclick: () => m.close() }));
+    done();
+  });
 }
 
 export function syncSettings(): HTMLElement[] {

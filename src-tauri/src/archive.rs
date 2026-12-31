@@ -1,6 +1,8 @@
 // Leaflet — saved page copies, uploaded files, and the shared sync folder.
 //
-//   <app data>/pages/<bookmark id>.json   readable copy of a page (made by the UI)
+//   <app data>/pages/<bookmark id>.json   readable copy of a page (made by the
+//                                         UI), or the text of an added file
+//   <app data>/pages/<bookmark id>.html   exact copy of a page, if one was made
 //   <app data>/files/<name>               files added to the library
 
 use base64::Engine;
@@ -15,6 +17,10 @@ use tauri::AppHandle;
 
 const MAX_IMAGE: usize = 3 * 1024 * 1024;
 const MAX_IMAGES_TOTAL: usize = 20 * 1024 * 1024;
+const MAX_STYLE: usize = 4 * 1024 * 1024;
+const MAX_EXACT: usize = 60 * 1024 * 1024;
+/// Largest file whose text is read for searching.
+const MAX_READ: u64 = 200 * 1024 * 1024;
 const MAX_FILE: u64 = 500 * 1024 * 1024;
 
 /// Lowercase text of every saved page, for searching. Loaded on first use.
@@ -41,6 +47,16 @@ fn sub_dir(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
 
 fn page_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     Ok(sub_dir(app, "pages")?.join(format!("{}.json", safe_name(id)?)))
+}
+
+fn exact_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    Ok(sub_dir(app, "pages")?.join(format!("{}.html", safe_name(id)?)))
+}
+
+/// The names a bookmark's stored copies can have.
+fn page_names(ids: &[String]) -> impl Iterator<Item = String> + '_ {
+    ids.iter()
+        .flat_map(|id| [format!("{id}.json"), format!("{id}.html")])
 }
 
 fn text_of(page: &str) -> Option<String> {
@@ -73,6 +89,35 @@ pub async fn read_page(app: AppHandle, id: String) -> Result<Option<String>, Str
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+pub async fn save_exact(app: AppHandle, id: String, html: String) -> Result<(), String> {
+    if html.len() > MAX_EXACT {
+        return Err("The page is too large to keep an exact copy.".into());
+    }
+    crate::storage::atomic_write(&exact_path(&app, &id)?, &html)
+}
+
+#[tauri::command]
+pub async fn read_exact(app: AppHandle, id: String) -> Result<Option<String>, String> {
+    let path = exact_path(&app, &id)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    fs::read_to_string(path)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+/// Which of these bookmarks have no stored text yet.
+#[tauri::command]
+pub async fn missing_pages(app: AppHandle, ids: Vec<String>) -> Result<Vec<String>, String> {
+    let dir = sub_dir(&app, "pages")?;
+    Ok(ids
+        .into_iter()
+        .filter(|id| safe_name(id).is_ok() && !dir.join(format!("{id}.json")).exists())
+        .collect())
+}
+
 /// Delete stored pages and files that no bookmark uses. Returns bytes freed.
 #[tauri::command]
 pub async fn prune_assets(
@@ -82,7 +127,7 @@ pub async fn prune_assets(
     files: Vec<String>,
 ) -> Result<u64, String> {
     let mut freed = 0;
-    let pages = pages.iter().map(|id| format!("{id}.json")).collect();
+    let pages = page_names(&pages).collect();
     let files = files.into_iter().collect();
     let used: [(&str, HashSet<String>); 2] = [("pages", pages), ("files", files)];
     for (kind, used) in used {
@@ -138,15 +183,20 @@ fn load_texts(dir: &Path) -> HashMap<String, String> {
         .collect()
 }
 
-/// Download images as data: URIs, so that a saved page needs no network.
+/// Download images (and fonts, when asked) as data: URIs, so that a saved page
+/// needs no network.
 #[tauri::command]
-pub async fn fetch_images(urls: Vec<String>) -> Result<HashMap<String, String>, String> {
+pub async fn fetch_images(
+    urls: Vec<String>,
+    fonts: Option<bool>,
+) -> Result<HashMap<String, String>, String> {
     let client = crate::net::client(20)?;
-    let mut images = stream::iter(urls.into_iter().take(80))
+    let fonts = fonts.unwrap_or(false);
+    let mut images = stream::iter(urls.into_iter().take(150))
         .map(|url| {
             let client = client.clone();
             async move {
-                let data = fetch_image(&client, &url).await;
+                let data = fetch_asset(&client, &url, fonts).await;
                 (url, data)
             }
         })
@@ -165,31 +215,91 @@ pub async fn fetch_images(urls: Vec<String>) -> Result<HashMap<String, String>, 
     Ok(out)
 }
 
-async fn fetch_image(client: &reqwest::Client, url: &str) -> Option<String> {
-    crate::net::ensure_web_url(url).ok()?;
-    let resp = client.get(url).send().await.ok()?.error_for_status().ok()?;
-    let kind = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)?
-        .to_str()
-        .ok()?
-        .split(';')
-        .next()?
-        .trim()
-        .to_ascii_lowercase();
-    if !kind.starts_with("image/") {
+/// The type to store an asset under, or None when it is not wanted.
+fn asset_kind(url: &str, kind: &str, fonts: bool) -> Option<String> {
+    if kind.starts_with("image/") {
+        return Some(kind.into());
+    }
+    if !fonts {
         return None;
     }
+    // Many servers send fonts with a vague type, so go by the name as well.
+    let path = url.split(['?', '#']).next()?.to_ascii_lowercase();
+    ["woff2", "woff", "ttf", "otf"]
+        .iter()
+        .find(|ext| path.ends_with(&format!(".{ext}")))
+        .map(|ext| format!("font/{ext}"))
+        .or_else(|| kind.starts_with("font/").then(|| kind.into()))
+}
+
+async fn body_up_to(resp: reqwest::Response, limit: usize) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         body.extend_from_slice(&chunk.ok()?);
-        if body.len() > MAX_IMAGE {
+        if body.len() > limit {
             return None;
         }
     }
+    Some(body)
+}
+
+fn content_type(resp: &reqwest::Response) -> Option<String> {
+    let kind = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)?
+        .to_str()
+        .ok()?;
+    Some(kind.split(';').next()?.trim().to_ascii_lowercase())
+}
+
+async fn fetch_asset(client: &reqwest::Client, url: &str, fonts: bool) -> Option<String> {
+    crate::net::ensure_web_url(url).ok()?;
+    let resp = client.get(url).send().await.ok()?.error_for_status().ok()?;
+    let kind = asset_kind(url, &content_type(&resp).unwrap_or_default(), fonts)?;
+    let body = body_up_to(resp, MAX_IMAGE).await?;
     let data = base64::engine::general_purpose::STANDARD.encode(body);
     Some(format!("data:{kind};base64,{data}"))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stylesheet {
+    /// Address after redirects: the base for links inside the sheet.
+    final_url: String,
+    text: String,
+}
+
+/// Download style sheets, for exact page copies.
+#[tauri::command]
+pub async fn fetch_styles(urls: Vec<String>) -> Result<HashMap<String, Stylesheet>, String> {
+    let client = crate::net::client(20)?;
+    Ok(stream::iter(urls.into_iter().take(60))
+        .map(|url| {
+            let client = client.clone();
+            async move {
+                let sheet = fetch_style(&client, &url).await?;
+                Some((url, sheet))
+            }
+        })
+        .buffer_unordered(6)
+        .filter_map(|x| async move { x })
+        .collect()
+        .await)
+}
+
+async fn fetch_style(client: &reqwest::Client, url: &str) -> Option<Stylesheet> {
+    crate::net::ensure_web_url(url).ok()?;
+    let resp = client.get(url).send().await.ok()?.error_for_status().ok()?;
+    if content_type(&resp)? != "text/css" {
+        return None;
+    }
+    let final_url = resp.url().to_string();
+    let body = body_up_to(resp, MAX_STYLE).await?;
+    Some(Stylesheet {
+        final_url,
+        text: String::from_utf8_lossy(&body).into_owned(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -254,6 +364,18 @@ pub fn file_path(app: AppHandle, name: String) -> Result<String, String> {
         return Err("The file is not on this device.".into());
     }
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// Contents of a stored file, so that the UI can read its text.
+#[tauri::command]
+pub async fn read_file(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    let path = sub_dir(&app, "files")?.join(safe_name(&name)?);
+    let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() > MAX_READ {
+        return Err("The file is too large to search.".into());
+    }
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 // ---------------------------------------------------------------------------
@@ -359,11 +481,7 @@ pub async fn sync_assets(
 ) -> Result<usize, String> {
     let root = PathBuf::from(folder).join(SYNC_DIR);
     let mut copied = 0;
-    let page_names = pages
-        .iter()
-        .map(|id| format!("{id}.json"))
-        .collect::<Vec<_>>();
-    for (kind, names) in [("pages", page_names), ("files", files)] {
+    for (kind, names) in [("pages", page_names(&pages).collect()), ("files", files)] {
         let here = sub_dir(&app, kind)?;
         let there = root.join(kind);
         fs::create_dir_all(&there).map_err(|e| e.to_string())?;
@@ -375,7 +493,7 @@ pub async fn sync_assets(
                 (false, true) => (b, a),
                 _ => continue,
             };
-            let part = to.with_extension("part");
+            let part = to.with_file_name(format!("{name}.part"));
             if fs::copy(&from, &part)
                 .and_then(|_| fs::rename(&part, &to))
                 .is_ok()
@@ -412,6 +530,26 @@ mod tests {
         assert_eq!(free_name(&dir, "a.pdf").unwrap(), "a (2).pdf");
         assert_eq!(free_name(&dir, "a<b>?.pdf").unwrap(), "a_b__.pdf");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_images_and_fonts_are_kept() {
+        let kind = |url, kind, fonts| asset_kind(url, kind, fonts);
+        assert_eq!(
+            kind("https://a.test/x", "image/png", false).unwrap(),
+            "image/png"
+        );
+        assert!(kind("https://a.test/x.woff2", "font/woff2", false).is_none());
+        assert_eq!(
+            kind(
+                "https://a.test/x.woff2?v=1",
+                "application/octet-stream",
+                true
+            )
+            .unwrap(),
+            "font/woff2"
+        );
+        assert!(kind("https://a.test/x.html", "text/html", true).is_none());
     }
 
     #[test]

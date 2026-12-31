@@ -20,6 +20,7 @@ export interface Info {
   collections: { id: string; label: string; depth: number }[];
   tags: string[];
   archive: boolean;
+  exact?: boolean;
 }
 
 interface Stored {

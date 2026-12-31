@@ -93,7 +93,12 @@ export function relativeTime(secs?: number): string {
 // Toasts
 // ---------------------------------------------------------------------------
 
-export function toast(message: string, action?: { label: string; run: () => void }, ms = 4500): void {
+export function toast(message: string, action?: { label: string; run: () => void }, ms?: number): void {
+  showToast(message, action, ms);
+}
+
+/** Like `toast`, but returns a function that takes the message away. */
+export function showToast(message: string, action?: { label: string; run: () => void }, ms = 4500): () => void {
   let host = document.querySelector<HTMLElement>(".toasts");
   if (!host) {
     host = h("div.toasts", { role: "status", "aria-live": "polite" });
@@ -115,6 +120,7 @@ export function toast(message: string, action?: { label: string; run: () => void
   host.appendChild(t);
   window.setTimeout(() => t.classList.add("leaving"), ms);
   window.setTimeout(() => t.remove(), ms + 300);
+  return () => t.remove();
 }
 
 // ---------------------------------------------------------------------------

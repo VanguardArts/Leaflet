@@ -3,19 +3,25 @@
 import { native, fetchFullPage, isTauri } from "./backend";
 import { openLink, runBatch } from "./actions";
 import { HIGHLIGHT_COLORS, nowSeconds, walk, type HighlightColor, type Node } from "./model";
+import { forDisplay, makeExact, type Loader } from "./exact-copy";
 import { inlineImages, makeCopy, remoteImages, sanitize, type PageCopy } from "./page-copy";
 import { addHighlight, getNode, libraryVersion, notify, patchSilently, state } from "./store";
 import { markText, unmark } from "./mark-text";
-import { esc, formatDateTime, h, openModal, promptDialog, toast } from "./ui";
+import { esc, formatDateTime, h, openModal, promptDialog, showToast, toast } from "./ui";
 import { isWebUrl } from "./urls";
 
-/** Save a readable copy of a bookmarked page. `html` is used when given. */
-export async function archivePage(id: string, html?: string): Promise<void> {
+const loader: Loader = {
+  styles: (urls) => (urls.length ? native("fetch_styles", { urls }) : Promise.resolve({})),
+  assets: (urls) => (urls.length ? native("fetch_images", { urls, fonts: true }) : Promise.resolve({})),
+};
+
+/** Save a readable copy of a bookmarked page, and an exact one when wanted. `html` is used when given. */
+export async function archivePage(id: string, html?: string, exact = state.settings.autoExact): Promise<void> {
   const node = getNode(id);
   if (!node || !isWebUrl(node.url)) throw new Error("Only web pages can be saved");
   const page = html ? { html, finalUrl: node.url } : await fetchFullPage(node.url);
   const copy = makeCopy(page.html, page.finalUrl, nowSeconds());
-  if (copy.text.length < 40) throw new Error("The page has no readable text");
+  if (copy.text.length < 40) throw new Error("it has no text until its scripts run. Save it with the browser extension instead.");
   const images = remoteImages(copy.html);
   if (images.length) {
     copy.html = inlineImages(copy.html, await native<Record<string, string>>("fetch_images", { urls: images }));
@@ -23,6 +29,12 @@ export async function archivePage(id: string, html?: string): Promise<void> {
   if (!getNode(id)) return; // deleted in the meantime
   await native("save_page", { id, page: JSON.stringify(copy) });
   patchSilently(id, { archivedAt: copy.savedAt });
+  if (exact) await saveExact(id, page);
+}
+
+async function saveExact(id: string, page: { html: string; finalUrl: string }): Promise<void> {
+  const html = await makeExact(page.html, page.finalUrl, loader);
+  if (getNode(id)) await native("save_exact", { id, html });
 }
 
 export async function archiveMany(ids: string[]): Promise<void> {
@@ -43,6 +55,14 @@ export async function archiveMany(ids: string[]): Promise<void> {
   toast(`Saved ${ok.toLocaleString()} of ${targets.length.toLocaleString()} pages`);
 }
 
+/** Bookmarks whose saved page or file contains each term. */
+export async function contentHits(terms: string[]): Promise<Map<string, Set<string>>> {
+  const wanted = [...new Set(terms)].filter((t) => t.length > 1);
+  if (!wanted.length || !isTauri()) return new Map();
+  const hits = await native<string[][]>("search_pages", { terms: wanted }).catch(() => [] as string[][]);
+  return new Map(wanted.map((t, i) => [t, new Set(hits[i])]));
+}
+
 /** Look for the search words inside saved pages, then refresh the list. */
 let seq = 0;
 let timer: number | undefined;
@@ -52,9 +72,9 @@ export function searchPages(terms: string[]): void {
   const wanted = [...new Set(terms)].filter((t) => t.length > 1);
   if (!wanted.length || !isTauri()) return;
   timer = window.setTimeout(async () => {
-    const hits = await native<string[][]>("search_pages", { terms: wanted }).catch(() => null);
-    if (!hits || mine !== seq || !hits.some((x) => x.length)) return;
-    state.contentHits = new Map(wanted.map((t, i) => [t, new Set(hits[i])]));
+    const hits = await contentHits(wanted);
+    if (mine !== seq || ![...hits.values()].some((x) => x.size)) return;
+    state.contentHits = hits;
     notify();
   }, 80);
 }
@@ -150,7 +170,50 @@ export function showReader(node: Node, copy: PageCopy): void {
   });
   m.footer.append(
     h("span.muted.footer-hint", { textContent: "Select text to highlight it" }),
+    h("button.btn.secondary", { type: "button", textContent: "Exact copy", title: "Show the page with its own layout; made now if there is none yet", onclick: () => (m.close(), void openExact(node.id)) }),
     h("button.btn.secondary", { type: "button", textContent: "Save again", title: "Download the page again and replace this copy", onclick: () => (m.close(), void archiveMany([node.id])) }),
+    h("button.btn.primary", { type: "button", textContent: "Open original", onclick: () => void openLink(node.url) }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Exact copies
+// ---------------------------------------------------------------------------
+
+export async function openExact(id: string): Promise<void> {
+  const node = getNode(id);
+  if (!node) return;
+  let html = await native<string | null>("read_exact", { id }).catch(() => null);
+  if (!html) {
+    const making = showToast("Making an exact copy…", undefined, 60_000);
+    try {
+      // A readable copy may come from the browser, where the user was signed
+      // in, so one that exists is not replaced.
+      if (node.archivedAt) await saveExact(id, await fetchFullPage(node.url));
+      else await archivePage(id, undefined, true);
+      html = await native<string | null>("read_exact", { id });
+    } catch (e) {
+      toast(`Couldn't make an exact copy: ${e instanceof Error ? e.message : e}`);
+      return;
+    } finally {
+      making();
+    }
+    if (!html) return;
+    toast("Exact copy saved");
+  }
+  showExact(node, html);
+}
+
+export function showExact(node: Node, html: string): void {
+  const m = openModal(node.title, { wide: true, className: "exact-modal" });
+  // The empty sandbox allows no scripts, forms, pop-ups or navigation.
+  const frame = h("iframe.exact-frame", { title: `Exact copy of ${node.title}` });
+  frame.setAttribute("sandbox", "");
+  frame.srcdoc = forDisplay(html);
+  m.body.append(frame);
+  m.footer.append(
+    h("span.muted.footer-hint", { textContent: "Saved with its layout; scripts and videos are left out" }),
+    h("button.btn.secondary", { type: "button", textContent: "Readable copy", onclick: () => (m.close(), void openReader(node.id)) }),
     h("button.btn.primary", { type: "button", textContent: "Open original", onclick: () => void openLink(node.url) }),
   );
 }

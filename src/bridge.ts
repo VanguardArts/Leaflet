@@ -5,11 +5,13 @@ import { listen } from "@tauri-apps/api/event";
 import { enrich } from "./actions";
 import { isTauri, native } from "./backend";
 import { makeBookmark, makeFolder, parseTags, tagCounts, HIGHLIGHT_COLORS, countNodes, type Highlight, type Node, findById } from "./model";
-import { archivePage } from "./pages";
+import { answerMcp } from "./mcp";
+import { archivePage, contentHits } from "./pages";
 import { matchNode, parseQuery } from "./search";
 import {
   addBookmark,
   addBookmarks,
+  addFolder,
   addHighlight,
   findDuplicatesOf,
   getNode,
@@ -105,6 +107,13 @@ function quietImport(nodes: Node[], title: string): void {
   notify();
 }
 
+const TEXT_PART = 50_000;
+
+const range = (p: Params, usual: number) => ({
+  limit: Math.min(200, Math.max(1, Math.floor(Number(p.limit)) || usual)),
+  offset: Math.max(0, Math.floor(Number(p.offset)) || 0),
+});
+
 const tagList = (v: unknown): string[] => parseTags((Array.isArray(v) ? v : []).map((t) => str(t, 100)).join(","));
 
 /** Bookmarks read from the browser, as plain data. */
@@ -133,6 +142,7 @@ const methods: Record<string, (p: Params) => unknown> = {
     collections: folderOptions().map((o) => ({ id: o.id, label: o.label, title: o.label.split(" / ").pop(), depth: o.depth })),
     tags: [...tagCounts(state.lib.forest)].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 2000),
     archive: state.settings.autoArchive,
+    exact: state.settings.autoExact,
   }),
   lookup: (p) => {
     const n = byUrl(str(p.url, 8000));
@@ -193,18 +203,51 @@ const methods: Record<string, (p: Params) => unknown> = {
     return { bookmark: summary(existing(p.id)) };
   },
   remove: (p) => ({ removed: trashNodes([existing(p.id).id]) }),
-  search: (p) => {
+  search: async (p) => {
     const terms = parseQuery(str(p.query, 500));
+    const inside = await contentHits(terms.filter((t) => t.field === "text").map((t) => t.value));
+    const { limit, offset } = range(p, 20);
+    const more = limit + offset;
     const hits: ReturnType<typeof summary>[] = [];
     if (terms.length) {
       for (const { node, path } of allBookmarks(state.lib.forest)) {
-        if (!matchNode(node, terms, { path })) continue;
+        if (!matchNode(node, terms, { path, contentHits: inside })) continue;
         hits.push(summary(node));
-        if (hits.length >= Math.min(50, Number(p.limit) || 20)) break;
+        if (hits.length >= more) break;
       }
     }
-    return { results: hits.map((x) => ({ ...x, domain: domainOf(x.url) })) };
+    return { results: hits.slice(offset).map((x) => ({ ...x, domain: domainOf(x.url) })) };
   },
+  /** Bookmarks of a collection and its sub-collections, newest first. */
+  list: (p) => {
+    const at = p.folderId ? folder(p.folderId) : null;
+    if (p.folderId && !at) throw new Error("There is no collection with that id");
+    const all = allBookmarks(at ? getNode(at)!.children : state.lib.forest).map((i) => i.node);
+    const { limit, offset } = range(p, 50);
+    all.sort((a, b) => (b.addDate ?? 0) - (a.addDate ?? 0));
+    return { total: all.length, results: all.slice(offset, offset + limit).map((n) => summary(n)) };
+  },
+  get: async (p) => {
+    const n = existing(p.id);
+    const bookmark = { ...summary(n), excerpt: n.excerpt ?? "", file: n.file ?? null };
+    if (!p.text) return { bookmark };
+    const raw = isTauri() ? await native<string | null>("read_page", { id: n.id }) : null;
+    const full = raw ? String(JSON.parse(raw).text ?? "") : "";
+    const start = Math.max(0, Math.floor(Number(p.offset) || 0));
+    return { bookmark, text: full.slice(start, start + TEXT_PART), textLength: full.length };
+  },
+  createCollection: (p) => {
+    const title = str(p.title, 200);
+    if (!title) throw new Error("Give the collection a name");
+    const parent = p.parentId ? folder(p.parentId) : null;
+    if (p.parentId && !parent) throw new Error("There is no collection with that id");
+    return { id: addFolder(parent, title).id, title };
+  },
+  mcp: (p) =>
+    answerMcp(p.message, p.readOnly !== false, async (method, args) => {
+      if (args.folderId && !folder(args.folderId)) return { error: "There is no collection with that id" };
+      return handleCall(method, args);
+    }),
   importBookmarks: (p) => {
     const forest = browserTree(p.tree);
     const count = countNodes(forest).bookmarks;

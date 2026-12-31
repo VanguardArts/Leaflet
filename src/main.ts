@@ -105,8 +105,9 @@ import { isTauri } from "./backend";
 import * as I from "./icons";
 import { confirmDialog, esc, formatDate, formatDateTime, h, highlight, promptDialog, relativeTime, showMenu, showMenuAt, toast, type MenuEntry } from "./ui";
 import { initBridge } from "./bridge";
+import { indexFiles } from "./file-text";
 import { EXTENSION_HELP } from "./connect-ui";
-import { archiveMany, highlightCard, openReader, searchPages } from "./pages";
+import { archiveMany, highlightCard, openExact, openReader, searchPages } from "./pages";
 import { initReminders, reminderDialog } from "./reminders";
 import { initSync } from "./sync";
 import { checkForUpdates, initUpdates, updateDialog } from "./updates-ui";
@@ -1432,6 +1433,7 @@ function showItemMenu(id: string, x: number, y: number): void {
       ...(!many ? [{ label: "Edit title", hint: "E", run: () => editTitle(id) }] : []),
       "separator",
       ...(!many && node.archivedAt ? [{ label: "Read saved copy", icon: I.ICON_READER, hint: "R", run: () => void openReader(id) }] : []),
+      ...(!many && isWebUrl(node.url) ? [{ label: "View exact copy", icon: I.ICON_READER, run: () => void openExact(id) }] : []),
       { label: many ? "Save copies of pages" : node.archivedAt ? "Save a new copy" : "Save a copy of the page", icon: I.ICON_READER, run: () => void archiveMany(ids) },
       { label: "Remind me…", icon: I.ICON_BELL, run: () => reminderDialog(ids) },
       { label: "Refresh details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(ids) },
@@ -2216,6 +2218,7 @@ async function init(): Promise<void> {
   initUpdates();
   setContentSearchHook(searchPages);
   void initBridge();
+  window.setTimeout(() => void indexFiles(), 5000);
   initSync();
   initReminders((target) => (target === "reminders" ? setView({ kind: "reminders" }) : revealInCollection(target.id)));
 

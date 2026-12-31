@@ -1,6 +1,7 @@
 // Leaflet — keeps the library in step with a folder the user shares between
 // devices. See sync-merge.ts for how changes are combined.
 
+import { indexFiles } from "./file-text";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { isTauri, native } from "./backend";
 import { allBookmarks, countNodes } from "./model";
@@ -78,9 +79,10 @@ export async function syncNow(): Promise<void> {
     const nodes = allBookmarks(state.lib.forest).map((i) => i.node);
     await native("sync_assets", {
       folder,
-      pages: nodes.filter((n) => n.archivedAt).map((n) => n.id),
+      pages: nodes.filter((n) => n.archivedAt || n.file).map((n) => n.id),
       files: nodes.filter((n) => n.file).map((n) => n.file),
     });
+    void indexFiles();
     syncStatus.at = Date.now();
     syncStatus.error = null;
   } catch (e) {

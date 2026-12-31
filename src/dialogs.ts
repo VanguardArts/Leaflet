@@ -1,7 +1,7 @@
 // Leaflet — dialogs: add bookmark, move, export, settings, command palette,
 // keyboard shortcuts and search help.
 
-import { extensionSettings, syncSettings } from "./connect-ui";
+import { extensionSettings, syncSettings, tokenSettings } from "./connect-ui";
 import { pruneStorage } from "./pages";
 import { suggestFor } from "./suggest";
 import { updateSettings } from "./updates-ui";
@@ -241,7 +241,7 @@ export function exportDialog(folderId: string | null = null, folderTitle?: strin
     const input = h("input", { type: "radio", name: "fmt", value: f.id, checked: f.id === format });
     input.addEventListener("change", () => {
       format = f.id;
-      notesRow.hidden = format !== "page";
+      notesRow.hidden = format !== "page" && format !== "rss";
     });
     list.append(h("label.check", {}, input, h("span", { textContent: f.label })));
   }
@@ -275,7 +275,7 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
   const updates = updateSettings();
   const m = openModal("Settings", { wide: true, onClose: updates.dispose });
   const s = state.settings;
-  const toggle = (label: string, desc: string, key: "remoteImages" | "autoFetch" | "autoSyncFile" | "confirmFolderDelete" | "autoArchive") => {
+  const toggle = (label: string, desc: string, key: "remoteImages" | "autoFetch" | "autoSyncFile" | "confirmFolderDelete" | "autoArchive" | "autoExact") => {
     const input = h("input", { type: "checkbox", checked: s[key] });
     input.addEventListener("change", () => {
       s[key] = input.checked;
@@ -319,11 +319,13 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
     toggle("Show favicons & cover images", "Loads images directly from each bookmarked site. Turn off for a fully offline UI.", "remoteImages"),
     toggle("Fetch page details when adding", "Grabs the title, description and preview image of new links (desktop app).", "autoFetch"),
     toggle("Save a readable copy of new bookmarks", "Keeps the page readable and searchable on this device even if the site disappears.", "autoArchive"),
+    toggle("Also keep an exact copy", "Keeps the page's own layout, images and fonts. Often 1 to 20 MB for each page.", "autoExact"),
     h("h3.settings-h", { textContent: "Library" }),
     toggle("Keep the linked bookmarks file in sync", "When a Netscape HTML file is linked (File → Open & link), write every change back to it.", "autoSyncFile"),
     toggle("Confirm before deleting a collection", "Deleted items always go to the trash first.", "confirmFolderDelete"),
     h("label.field.inline", {}, h("span.field-label", { textContent: "Empty trash items older than" }), trashDays),
     ...extensionSettings(),
+    ...tokenSettings(),
     ...syncSettings(),
     ...updates.nodes,
   );

@@ -1,4 +1,5 @@
-// Leaflet — local connection for the browser extension.
+// Leaflet — local connection for the browser extension, scripts and AI
+// assistants (see docs/api.md).
 //
 // A small HTTP server on 127.0.0.1 only. The library itself lives in the web
 // UI, so authorised calls are forwarded there as `bridge-call` events and
@@ -9,7 +10,8 @@
 //   * An Origin header, when present, must belong to a browser extension, so
 //     ordinary web pages are refused.
 //   * Everything except /status and /pair needs a token, which is handed out
-//     only after the user approves the browser inside Leaflet.
+//     only after the user approves the browser inside Leaflet, or when the
+//     user makes one in Settings. A read-only token can only use READ_METHODS.
 
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
@@ -40,7 +42,15 @@ struct Connection {
     name: String,
     token: String,
     created: u64,
+    /// Made in Settings for a script or an assistant, not paired by a browser.
+    #[serde(default)]
+    app: bool,
+    #[serde(default)]
+    read_only: bool,
 }
+
+/// What a read-only token may call.
+const READ_METHODS: [&str; 6] = ["info", "lookup", "suggest", "search", "list", "get"];
 
 #[derive(Default)]
 pub struct Bridge {
@@ -215,6 +225,8 @@ async fn pair(State(ctx): State<Ctx>, Json(req): Json<PairRequest>) -> Response 
             name,
             token: token.clone(),
             created: crate::storage::now_secs(),
+            app: false,
+            read_only: false,
         };
         let mut list = ctx.bridge.connections.lock().unwrap();
         list.push(connection);
@@ -234,34 +246,62 @@ struct CallRequest {
     params: Value,
 }
 
+/// Whether the token is read-only, or None when it is not known.
+fn authorize(list: &[Connection], headers: &HeaderMap) -> Option<bool> {
+    let token = headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")?;
+    list.iter()
+        .find(|c| same_token(&c.token, token))
+        .map(|c| c.read_only)
+}
+
+fn method_allowed(method: &str, read_only: bool) -> Result<(), (StatusCode, &'static str)> {
+    // These two have their own routes, with their own checks.
+    if method == "pair" || method == "mcp" {
+        return Err((StatusCode::BAD_REQUEST, "unknown method"));
+    }
+    if read_only && !READ_METHODS.contains(&method) {
+        return Err((StatusCode::FORBIDDEN, "This access token is read-only"));
+    }
+    Ok(())
+}
+
+const NOT_CONNECTED: &str = "This browser or app is not connected to Leaflet";
+
 async fn call(
     State(ctx): State<Ctx>,
     headers: HeaderMap,
     Json(req): Json<CallRequest>,
 ) -> Response {
-    let token = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    let known = ctx
-        .bridge
-        .connections
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|c| same_token(&c.token, token));
-    if !known {
-        return error(
-            StatusCode::UNAUTHORIZED,
-            "This browser is not connected to Leaflet",
-        );
-    }
-    if req.method == "pair" {
-        return error(StatusCode::BAD_REQUEST, "unknown method");
+    let access = authorize(&ctx.bridge.connections.lock().unwrap(), &headers);
+    let Some(read_only) = access else {
+        return error(StatusCode::UNAUTHORIZED, NOT_CONNECTED);
+    };
+    if let Err((status, message)) = method_allowed(&req.method, read_only) {
+        return error(status, message);
     }
     match ask_ui(&ctx.app, &ctx.bridge, &req.method, req.params, CALL_TIMEOUT).await {
         Ok(v) if v.get("error").is_some() => (StatusCode::BAD_REQUEST, Json(v)).into_response(),
+        Ok(v) => Json(v).into_response(),
+        Err(e) => error(StatusCode::GATEWAY_TIMEOUT, e),
+    }
+}
+
+/// Model Context Protocol, for AI assistants. One JSON-RPC message per request;
+/// the UI answers it (src/mcp.ts).
+async fn mcp(State(ctx): State<Ctx>, headers: HeaderMap, Json(message): Json<Value>) -> Response {
+    let access = authorize(&ctx.bridge.connections.lock().unwrap(), &headers);
+    let Some(read_only) = access else {
+        return error(StatusCode::UNAUTHORIZED, NOT_CONNECTED);
+    };
+    if message.is_object() && message.get("id").is_none() {
+        return StatusCode::ACCEPTED.into_response(); // a notification
+    }
+    let params = json!({ "message": message, "readOnly": read_only });
+    match ask_ui(&ctx.app, &ctx.bridge, "mcp", params, CALL_TIMEOUT).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => error(StatusCode::GATEWAY_TIMEOUT, e),
     }
@@ -272,6 +312,7 @@ fn router(ctx: Ctx) -> Router {
         .route("/v1/status", get(status))
         .route("/v1/pair", post(pair))
         .route("/v1/call", post(call))
+        .route("/mcp", post(mcp))
         .layer(DefaultBodyLimit::max(MAX_REQUEST))
         .layer(middleware::from_fn(guard))
         .with_state(ctx)
@@ -321,12 +362,43 @@ pub fn bridge_reply(bridge: tauri::State<'_, Shared>, id: u64, reply: Value) {
     }
 }
 
-/// Connected browsers, without their tokens.
+/// Make a token for a script or an assistant. It is shown to the user once.
+#[tauri::command]
+pub fn bridge_create_token(
+    app: AppHandle,
+    bridge: tauri::State<'_, Shared>,
+    name: String,
+    read_only: bool,
+) -> Result<String, String> {
+    let name: String = name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(60)
+        .collect();
+    if name.is_empty() {
+        return Err("Give the token a name.".into());
+    }
+    let token = random_hex(32)?;
+    let mut list = bridge.connections.lock().unwrap();
+    list.push(Connection {
+        id: random_hex(8)?,
+        name,
+        token: token.clone(),
+        created: crate::storage::now_secs(),
+        app: true,
+        read_only,
+    });
+    save_connections(&app, &list)?;
+    Ok(token)
+}
+
+/// Connected browsers and apps, without their tokens.
 #[tauri::command]
 pub fn bridge_connections(bridge: tauri::State<'_, Shared>) -> Vec<Value> {
     let list = bridge.connections.lock().unwrap();
     list.iter()
-        .map(|c| json!({ "id": c.id, "name": c.name, "created": c.created }))
+        .map(|c| json!({ "id": c.id, "name": c.name, "created": c.created, "app": c.app, "readOnly": c.read_only }))
         .collect()
 }
 
@@ -372,6 +444,29 @@ mod tests {
         assert!(!request_allowed(&headers("127.0.0.1:47615", Some("null"))));
         assert!(!request_allowed(&headers("evil.test:47615", None)));
         assert!(!request_allowed(&HeaderMap::new()));
+    }
+
+    #[test]
+    fn read_only_tokens_cannot_change_anything() {
+        let old = r#"[{"id":"1","name":"Browser","token":"aa","created":1},
+            {"id":"2","name":"Script","token":"bb","created":1,"app":true,"read_only":true}]"#;
+        let list: Vec<Connection> = serde_json::from_str(old).unwrap();
+        let auth = |v: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(header::AUTHORIZATION, v.parse().unwrap());
+            authorize(&list, &h)
+        };
+        assert_eq!(auth("Bearer aa"), Some(false));
+        assert_eq!(auth("Bearer bb"), Some(true));
+        assert_eq!(auth("Bearer cc"), None);
+        assert_eq!(auth("aa"), None);
+        assert_eq!(authorize(&list, &HeaderMap::new()), None);
+        assert!(method_allowed("search", true).is_ok());
+        for m in ["save", "remove", "mcp", "pair", "createCollection"] {
+            assert!(method_allowed(m, true).is_err(), "{m}");
+        }
+        assert!(method_allowed("save", false).is_ok());
+        assert!(method_allowed("mcp", false).is_err());
     }
 
     #[test]
