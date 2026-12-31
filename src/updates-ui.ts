@@ -4,7 +4,8 @@
 import { getBundleType, getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check } from "@tauri-apps/plugin-updater";
-import { isTauri } from "./backend";
+import { openLink } from "./actions";
+import { isAndroid, isTauri, native } from "./backend";
 import { notify, persistNow, saveSettings, state } from "./store";
 import { h, openModal, toast } from "./ui";
 import { createUpdater, progressFraction, UPDATE_MODES, type UpdateMode } from "./updater";
@@ -35,7 +36,7 @@ export const updater = createUpdater({
 
 /** Start background checks if the user has chosen automatic updates. */
 export function initUpdates(): void {
-  if (!isTauri()) return;
+  if (!isTauri() || isAndroid()) return;
   for (const type of ["pointerdown", "pointermove", "keydown", "wheel"]) {
     window.addEventListener(type, () => (lastInput = Date.now()), { capture: true, passive: true });
   }
@@ -101,9 +102,25 @@ export function updateDialog(): void {
   });
 }
 
+const LATEST = "https://github.com/VanguardArts/Leaflet/releases/latest";
+
+/** Android installs apps itself, so only point to the new version. */
+async function checkOnAndroid(): Promise<void> {
+  try {
+    const { finalUrl } = await native<{ finalUrl: string }>("fetch_page", { url: LATEST });
+    const latest = /\/tag\/v([\d.]+)$/.exec(finalUrl)?.[1];
+    if (!latest) throw new Error("GitHub gave an unexpected answer");
+    if (latest.localeCompare(await getVersion(), undefined, { numeric: true }) <= 0) toast("You have the latest version.");
+    else toast(`Version ${latest} is available.`, { label: "Download", run: () => void openLink(LATEST) }, 15_000);
+  } catch (e) {
+    toast(`Couldn't check for updates: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
 /** Check on request, then offer whatever was found. */
 export async function checkForUpdates(): Promise<void> {
-  if (!isTauri()) return toast("Updates are available in the desktop app.");
+  if (!isTauri()) return toast("Updates are available in the Leaflet app.");
+  if (isAndroid()) return checkOnAndroid();
   if (state.settings.updateMode === "off") return toast("Updates are turned off in Settings.");
   await updater.check(true);
   if (updater.state.version) updateDialog();
@@ -111,6 +128,12 @@ export async function checkForUpdates(): Promise<void> {
 
 /** The "Updates" block of the Settings dialog, and its cleanup function. */
 export function updateSettings(): { nodes: HTMLElement[]; dispose: () => void } {
+  if (isAndroid()) {
+    const status = h("span.muted");
+    void getVersion().then((v) => (status.textContent = `You have version ${v}.`));
+    const button = h("button.btn.secondary", { type: "button", textContent: "Check for updates", onclick: () => void checkOnAndroid() });
+    return { nodes: [h("h3.settings-h", { textContent: "Updates" }), h("div.row-inline", {}, button, status)], dispose: () => {} };
+  }
   const s = state.settings;
   const select = h("select", {}, ...UPDATE_MODES.map((m) => h("option", { value: m.id, textContent: m.label })));
   select.value = s.updateMode;

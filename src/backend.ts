@@ -6,6 +6,11 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+/** The Android app: no browser extension, no updater, and files are handles. */
+export function isAndroid(): boolean {
+  return isTauri() && /android/i.test(navigator.userAgent);
+}
+
 // ---------------------------------------------------------------------------
 // Library storage
 // ---------------------------------------------------------------------------
@@ -113,9 +118,9 @@ export function extractMeta(html: string, baseUrl: string): PageMeta {
   return { title: clean(title), description: clean(description), cover, icon };
 }
 
-/** Run a native command that only exists in the desktop app. */
+/** Run a native command, which a plain browser doesn't have. */
 export async function native<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (!isTauri()) throw new Error("This needs the Leaflet desktop app.");
+  if (!isTauri()) throw new Error("This needs the Leaflet app.");
   return invoke<T>(command, args);
 }
 
@@ -148,6 +153,6 @@ export interface LinkStatus {
 }
 
 export async function checkLinks(urls: string[]): Promise<LinkStatus[]> {
-  if (!isTauri()) throw new Error("Link checking needs the desktop app.");
+  if (!isTauri()) throw new Error("Link checking needs the Leaflet app.");
   return invoke<LinkStatus[]>("check_links", { urls });
 }

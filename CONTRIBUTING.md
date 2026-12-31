@@ -50,6 +50,25 @@ npm run tauri build
 
 Bundles are written to `src-tauri/target/release/bundle/`.
 
+### Android
+
+You need Java 21, the Android SDK (platform 37, build tools, platform tools) and
+the NDK, with `JAVA_HOME`, `ANDROID_HOME` and `NDK_HOME` set, plus the Rust
+targets for the phones you build for:
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+npm run tauri android build -- --debug --target aarch64 --apk
+```
+
+The APK is written to
+`src-tauri/gen/android/app/build/outputs/apk/universal/debug/`. Install it with
+`adb install -r <file>`. Debug builds are signed with a key made on your own
+computer, so Android will not install a build from another computer over it.
+
+The Android project in `src-tauri/gen/android/` is edited by hand and committed.
+Don't run `tauri android init` over it.
+
 ## Code layout
 
 ```
@@ -70,6 +89,8 @@ src/
   reminders.ts — reminder dialog and notifications
   suggest.ts   — local tag and collection suggestions
   share-page.ts — export a collection as a web page
+  phone.ts     — Android: drawer, back button, links from the Share menu
+  file-text.ts — text of PDF, EPUB and office files, for search
   sync-merge.ts — merging libraries field by field (pure, tested)
   sync.ts      — reads and writes the shared folder
   bridge.ts    — answers the browser extension
@@ -86,7 +107,10 @@ src-tauri/src/
   net.rs       — fetch_page, check_links (reqwest + rustls)
   storage.rs   — load/save library.json atomically, daily backups
   archive.rs   — saved pages, files, and the shared sync folder
+  folder.rs    — a sync folder on disk, or one picked on Android
+  device.rs    — Android: calls into DevicePlugin.kt
   bridge.rs    — local HTTP server for the browser extension, pairing
+src-tauri/gen/android/ — the Android project (DevicePlugin.kt, manifest, icons)
 extension/     — browser extension; `npm run extension` builds it
 tests/         — Vitest suites (run with `npm test`)
 ```

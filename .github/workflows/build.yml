@@ -42,6 +42,36 @@ jobs:
           cargo check --manifest-path src-tauri/Cargo.toml
           cargo test --manifest-path src-tauri/Cargo.toml
 
+  # Checks that the Android app builds. Nothing here is signed for release.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          key: android
+      - run: npm ci
+      - name: Build the Android app
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npx tauri android build --debug --target aarch64 --apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk
+
   # Releases are built into a draft and published only when every platform has
   # its installers and a signed entry in latest.json, which the in-app updater
   # reads from releases/latest/download/. Users never see a partial release.

@@ -11,22 +11,34 @@
 //                      backups. This lifts the ~5 MB localStorage ceiling.
 
 mod archive;
+#[cfg(desktop)]
 mod bridge;
+#[cfg(target_os = "android")]
+mod device;
+mod folder;
 mod net;
 mod storage;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .manage(archive::PageText::default());
+
+    // Phones have no browser extension to serve, and Android installs updates.
+    #[cfg(desktop)]
+    let builder = builder
         // Signed in-app updates; see `plugins.updater` in tauri.conf.json.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_notification::init())
-        .manage(std::sync::Arc::new(bridge::Bridge::default()))
-        .manage(archive::PageText::default())
+        .manage(std::sync::Arc::new(bridge::Bridge::default()));
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(device::init());
+
+    builder
         .invoke_handler(tauri::generate_handler![
             net::fetch_page,
             net::check_links,
@@ -52,12 +64,28 @@ pub fn run() {
             archive::sync_assets,
             archive::load_sync_state,
             archive::save_sync_state,
+            #[cfg(desktop)]
             bridge::bridge_start,
+            #[cfg(desktop)]
             bridge::bridge_stop,
+            #[cfg(desktop)]
             bridge::bridge_reply,
+            #[cfg(desktop)]
             bridge::bridge_connections,
+            #[cfg(desktop)]
             bridge::bridge_create_token,
+            #[cfg(desktop)]
             bridge::bridge_disconnect,
+            #[cfg(target_os = "android")]
+            device::pick_folder,
+            #[cfg(target_os = "android")]
+            device::take_shared,
+            #[cfg(target_os = "android")]
+            device::open_file,
+            #[cfg(target_os = "android")]
+            device::set_bars,
+            #[cfg(target_os = "android")]
+            device::leave,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Leaflet");

@@ -7,7 +7,7 @@ import { suggestFor } from "./suggest";
 import { updateSettings } from "./updates-ui";
 import type { Node } from "./model";
 import { parseTags, tagCounts, walk } from "./model";
-import { dataDir, fetchMeta, isTauri, listBackups, readBackup } from "./backend";
+import { dataDir, fetchMeta, isAndroid, isTauri, listBackups, readBackup } from "./backend";
 import { EXPORT_FORMATS, parseJson, type ExportFormat } from "./formats";
 import { addBookmark, findDuplicatesOf, replaceLibrary, saveSettings, state, notify } from "./store";
 import { exportLibrary } from "./actions";
@@ -47,10 +47,10 @@ function tagDatalist(id: string): HTMLDataListElement {
 // Add bookmark
 // ---------------------------------------------------------------------------
 
-export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) => void, initialUrl = ""): void {
+export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) => void, initialUrl = "", initialTitle = ""): void {
   const m = openModal("Add bookmark", { wide: true });
   const url = h("input", { type: "url", placeholder: "https://example.com", value: initialUrl, spellcheck: false, autocomplete: "off" });
-  const title = h("input", { type: "text", placeholder: "Title (fetched automatically)", spellcheck: false });
+  const title = h("input", { type: "text", placeholder: "Title (fetched automatically)", value: initialTitle, spellcheck: false });
   const note = h("textarea", { rows: 3, placeholder: "Note (optional)" });
   const tags = h("input", { type: "text", placeholder: "comma, separated, tags", spellcheck: false, list: "add-tags-dl" });
   const folder = folderSelect(folderId);
@@ -164,11 +164,12 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
   });
   m.body.append(form);
   m.footer.append(
-    h("span.muted.footer-hint", { textContent: "Ctrl+Enter to save" }),
+    h("span.muted.footer-hint.add-hint", { textContent: "Ctrl+Enter to save" }),
     h("button.btn.secondary", { type: "button", textContent: "Cancel", onclick: () => m.close() }),
     h("button.btn.primary", { type: "button", textContent: "Save bookmark", onclick: submit }),
   );
-  url.focus();
+  // A shared link is ready to save: don't cover it with a keyboard.
+  if (!initialUrl || !isAndroid()) url.focus();
   if (initialUrl) scheduleFetch();
 }
 
@@ -317,11 +318,11 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
     h("div.grid-2", {}, h("label.field", {}, h("span.field-label", { textContent: "Theme" }), themeSel), h("div.field", {}, h("span.field-label", { textContent: "Accent" }), swatches)),
     h("h3.settings-h", { textContent: "Privacy & network" }),
     toggle("Show favicons & cover images", "Loads images directly from each bookmarked site. Turn off for a fully offline UI.", "remoteImages"),
-    toggle("Fetch page details when adding", "Grabs the title, description and preview image of new links (desktop app).", "autoFetch"),
+    toggle("Fetch page details when adding", "Grabs the title, description and preview image of new links.", "autoFetch"),
     toggle("Save a readable copy of new bookmarks", "Keeps the page readable and searchable on this device even if the site disappears.", "autoArchive"),
     toggle("Also keep an exact copy", "Keeps the page's own layout, images and fonts. Often 1 to 20 MB for each page.", "autoExact"),
     h("h3.settings-h", { textContent: "Library" }),
-    toggle("Keep the linked bookmarks file in sync", "When a Netscape HTML file is linked (File → Open & link), write every change back to it.", "autoSyncFile"),
+    ...(isAndroid() ? [] : [toggle("Keep the linked bookmarks file in sync", "When a Netscape HTML file is linked (File → Open & link), write every change back to it.", "autoSyncFile")]),
     toggle("Confirm before deleting a collection", "Deleted items always go to the trash first.", "confirmFolderDelete"),
     h("label.field.inline", {}, h("span.field-label", { textContent: "Empty trash items older than" }), trashDays),
     ...extensionSettings(),
@@ -353,7 +354,7 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
     });
     m.body.append(
       h("h3.settings-h", { textContent: "Backups" }),
-      h("p.muted", { textContent: `Leaflet keeps a daily snapshot of your library (last 14 days)${dir ? ` in ${dir}` : ""}.` }),
+      h("p.muted", { textContent: `Leaflet keeps a daily snapshot of your library (last 14 days)${dir && !isAndroid() ? ` in ${dir}` : ""}.` }),
       backups.length ? h("div.row-inline", {}, sel, restore) : h("p.muted", { textContent: "No backups yet." }),
       h("div.row-inline", {}, h("button.btn.secondary", { type: "button", textContent: "Clean up storage", title: "Delete saved pages and files that belong to bookmarks you deleted for good", onclick: () => void pruneStorage() })),
     );

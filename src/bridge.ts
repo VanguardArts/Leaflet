@@ -3,10 +3,10 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { enrich } from "./actions";
-import { isTauri, native } from "./backend";
+import { isAndroid, isTauri, native } from "./backend";
 import { makeBookmark, makeFolder, parseTags, tagCounts, HIGHLIGHT_COLORS, countNodes, type Highlight, type Node, findById } from "./model";
 import { answerMcp } from "./mcp";
-import { archivePage, contentHits } from "./pages";
+import { contentHits, keepCopy } from "./pages";
 import { matchNode, parseQuery } from "./search";
 import {
   addBookmark,
@@ -75,11 +75,8 @@ function folder(id: unknown): string | null {
   return n?.type === "folder" && !isInTrash(n.id) ? n.id : null;
 }
 
-/** Save a copy in the background; the bookmark itself is already stored. */
-function keepCopy(id: string, html: unknown): void {
-  if (!state.settings.autoArchive) return;
-  void archivePage(id, typeof html === "string" && html ? html : undefined).catch(() => {});
-}
+/** The page as the browser had it, when the extension sent it. */
+const htmlOf = (p: Params): string | undefined => (typeof p.html === "string" && p.html ? p.html : undefined);
 
 function create(p: Params, tags: string[]): Node {
   const url = webUrl(p.url);
@@ -95,7 +92,7 @@ function create(p: Params, tags: string[]): Node {
     remindAt: Number(p.remindAt) > 0 ? Math.floor(Number(p.remindAt)) : undefined,
   });
   if (state.settings.autoFetch && (!node.excerpt || !node.cover)) void enrich(node.id);
-  keepCopy(node.id, p.html);
+  void keepCopy(node.id, htmlOf(p));
   return node;
 }
 
@@ -165,7 +162,7 @@ const methods: Record<string, (p: Params) => unknown> = {
     });
     const at = findById(state.lib.forest, n.id)?.parentNode?.id ?? null;
     if (p.folderId !== undefined && folder(p.folderId) !== at) moveInto([n.id], folder(p.folderId));
-    if (!n.archivedAt) keepCopy(n.id, p.html);
+    if (!n.archivedAt) void keepCopy(n.id, htmlOf(p));
     return { bookmark: summary(existing(n.id)), created: false };
   },
   /** Several links at once, such as every open tab. Saved ones are skipped. */
@@ -288,7 +285,7 @@ export async function applyBridgeSetting(): Promise<void> {
 }
 
 export async function initBridge(): Promise<void> {
-  if (!isTauri()) return;
+  if (!isTauri() || isAndroid()) return;
   await listen<{ id: number; method: string; params: unknown }>("bridge-call", async ({ payload }) => {
     const reply = await handleCall(payload.method, payload.params);
     await native("bridge_reply", { id: payload.id, reply });

@@ -1,10 +1,10 @@
 // Leaflet — reminders. They appear while the app is running; anything that
 // came due while it was closed is shown on the next start.
 
-import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { isTauri } from "./backend";
+import { cancel, isPermissionGranted, pending, requestPermission, Schedule, sendNotification } from "@tauri-apps/plugin-notification";
+import { isAndroid, isTauri, native } from "./backend";
 import { allBookmarks, nowSeconds, type Node } from "./model";
-import { state, updateNode } from "./store";
+import { state, subscribe, updateNode } from "./store";
 import { h, openModal, toast } from "./ui";
 
 const SHOWN_KEY = "leaflet.remindersShown";
@@ -30,6 +30,43 @@ async function systemNotification(title: string, body: string): Promise<void> {
   }
 }
 
+/** A stable notification number for one reminder at one time. */
+export function reminderNumber(key: string): number {
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (Math.imul(hash, 31) + key.charCodeAt(i)) | 0;
+  return hash & 0x7fffffff;
+}
+
+/** Hand coming reminders to Android, which shows them with Leaflet closed. */
+async function scheduleReminders(): Promise<void> {
+  const now = nowSeconds();
+  const wanted = new Map<number, Node>();
+  for (const { node } of allBookmarks(state.lib.forest)) {
+    if (node.remindAt && node.remindAt > now) wanted.set(reminderNumber(`${node.id}@${node.remindAt}`), node);
+  }
+  const waiting = new Set((await pending()).map((n) => n.id));
+  const gone = [...waiting].filter((id) => !wanted.has(id));
+  if (gone.length) await cancel(gone);
+  const fresh = [...wanted].filter(([id]) => !waiting.has(id));
+  if (!fresh.length) return;
+  if (!(await isPermissionGranted()) && (await requestPermission()) !== "granted") return;
+  // `sendNotification` would not store them: they would be lost when the phone
+  // restarts, and `pending` would not list them. `batch` stores `sourceJson`.
+  const notifications = fresh.map(([id, node]) => {
+    const one = {
+      id,
+      title: "Leaflet reminder",
+      body: node.title,
+      inboxLines: [node.title], // without it Android shows an empty list in place of the text
+      icon: "ic_notification",
+      iconColor: "#3c9c1f",
+      schedule: Schedule.at(new Date(node.remindAt! * 1000), false, true),
+    };
+    return { ...one, sourceJson: JSON.stringify(one) };
+  });
+  await native("plugin:notification|batch", { notifications });
+}
+
 export function initReminders(show: (view: "reminders" | { id: string }) => void): void {
   const tick = () => {
     const all = allBookmarks(state.lib.forest).map((i) => i.node);
@@ -41,11 +78,26 @@ export function initReminders(show: (view: "reminders" | { id: string }) => void
     localStorage.setItem(SHOWN_KEY, JSON.stringify([...shown].filter((k) => current.has(k))));
     const one = due.length === 1;
     const text = one ? due[0].title : `${due.length} bookmarks to come back to`;
-    toast(`⏰ ${text}`, { label: "Show", run: () => show(one ? { id: due[0].id } : "reminders") }, 60_000);
-    void systemNotification("Leaflet reminder", text);
+    toast(`⏰ ${text}`, { label: "Show", run: () => show(one ? { id: due[0].id } : "reminders") }, isAndroid() ? 10_000 : 60_000);
+    if (!isAndroid()) void systemNotification("Leaflet reminder", text);
   };
   window.setTimeout(tick, 3000);
   window.setInterval(tick, 30_000);
+  if (isAndroid()) {
+    let timer: number | undefined;
+    let last = "";
+    const plan = () => {
+      const key = allBookmarks(state.lib.forest).flatMap(({ node }) => (node.remindAt ? [`${node.id}@${node.remindAt}`] : [])).join();
+      if (key === last) return;
+      last = key;
+      scheduleReminders().catch(() => (last = ""));
+    };
+    subscribe(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(plan, 1000);
+    });
+    plan();
+  }
 }
 
 /** Value for <input type="datetime-local"> in local time. */
@@ -82,7 +134,7 @@ export function reminderDialog(ids: string[]): void {
   m.body.append(
     h("div.preset-row", {}, ...reminderPresets().map((p) => h("button.btn.secondary", { type: "button", textContent: p.label, onclick: () => set(p.at) }))),
     h("label.field", {}, h("span.field-label", { textContent: "Or pick a time" }), input),
-    h("p.muted.small", { textContent: "Leaflet shows reminders while it is running. Missed ones appear the next time you open it." }),
+    h("p.muted.small", { textContent: isAndroid() ? "Your phone notifies you, even when Leaflet is closed." : "Leaflet shows reminders while it is running. Missed ones appear the next time you open it." }),
   );
   m.footer.append(
     h("button.btn.danger", { type: "button", textContent: "Remove reminder", onclick: () => set(undefined) }),

@@ -25,6 +25,9 @@ export const ICON_BROKEN = S(`<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h
 export const ICON_TRASH = S(`<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>`);
 export const ICON_TAG = S(`<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/>`);
 export const ICON_UNTAGGED = S(`<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="m2 2 20 20"/>`);
+export const ICON_MENU = S(`<path d="M4 6h16M4 12h16M4 18h16"/>`);
+export const ICON_MORE = S(`<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>`);
+export const ICON_BACK = S(`<path d="M19 12H5M12 19l-7-7 7-7"/>`);
 export const ICON_PLUS = S(`<path d="M12 5v14M5 12h14"/>`);
 export const ICON_SEARCH = S(`<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>`);
 export const ICON_LIST = S(`<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>`);

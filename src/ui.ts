@@ -318,5 +318,10 @@ if (typeof document !== "undefined") {
     true,
   );
   window.addEventListener("blur", closeMenu);
-  window.addEventListener("resize", closeMenu);
+  // The keyboard of a phone changes the height when a menu takes the focus.
+  let width = window.innerWidth;
+  window.addEventListener("resize", () => {
+    if (window.innerWidth !== width) closeMenu();
+    width = window.innerWidth;
+  });
 }

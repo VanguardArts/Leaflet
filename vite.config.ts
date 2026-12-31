@@ -14,6 +14,7 @@ export default defineConfig({
   build: {
     target: "es2021",
   },
+  worker: { format: "es" },
   test: {
     environment: "jsdom",
     include: ["tests/**/*.test.ts"],

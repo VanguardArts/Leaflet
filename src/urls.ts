@@ -41,6 +41,16 @@ export function withScheme(raw: string): string {
   return `https://${s}`;
 }
 
+/** The first web address in a text, as other apps share them. */
+export function findUrl(text: string): string | null {
+  const found = /https?:\/\/[^\s<>"]+/i.exec(text)?.[0];
+  if (!found) return null;
+  // Punctuation that belongs to the sentence, not to the address.
+  let url = found.replace(/[.,;:!?'”’»]+$/, "");
+  while (url.endsWith(")") && url.split(")").length > url.split("(").length) url = url.slice(0, -1);
+  return url;
+}
+
 /** Hostname without a leading "www.", or "" when the URL can't be parsed. */
 export const domainOf = memo((raw: string): string => {
   const u = safeUrl(raw);

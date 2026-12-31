@@ -1231,6 +1231,9 @@ mark {
 .search-clear:hover {
   color: var(--accent);
 }
+.search-clear[hidden] {
+  display: none;
+}
 .search-clear svg {
   width: 14px;
   height: 14px;
@@ -2808,4 +2811,385 @@ select {
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 12px;
+}
+
+/* ==========================================================================
+   Phones. Computers never get here: their window is at least 820px wide.
+   ========================================================================== */
+.phone-only {
+  display: none;
+}
+.scrim {
+  display: none;
+}
+@media (max-width: 700px) {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  #app {
+    height: 100dvh;
+  }
+  .phone-only {
+    display: inline-flex;
+  }
+
+  /* Top bar: collections, search, more. Add floats within the thumb's reach. */
+  .toolbar {
+    gap: 6px;
+    padding: 8px;
+  }
+  .toolbar > .brand,
+  .toolbar-actions .sep,
+  .toolbar-actions > .btn:not(#btn-more, #btn-add, #btn-update),
+  .toolbar .search-help {
+    display: none;
+  }
+  .toolbar .icon-btn {
+    width: 44px;
+    height: 44px;
+    border-color: transparent;
+    background: none;
+  }
+  .toolbar .icon-btn svg {
+    width: 22px;
+    height: 22px;
+  }
+  .search {
+    max-width: none;
+    min-width: 0;
+    height: 44px;
+  }
+  .search input {
+    font-size: 15px;
+  }
+  #btn-add {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 20;
+    width: 58px;
+    height: 58px;
+    padding: 0;
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+  }
+  #btn-add > span:last-child {
+    display: none;
+  }
+  #btn-add svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  /* Collections slide in from the left. */
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    width: min(320px, 86vw);
+    padding: 12px 10px 40px;
+    font-size: 15px;
+    transform: translateX(-102%);
+    visibility: hidden;
+    transition: transform 0.2s var(--ease), visibility 0.2s;
+  }
+  .drawer-open .sidebar {
+    transform: none;
+    visibility: visible;
+    box-shadow: var(--shadow);
+  }
+  .drawer-open .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(0, 0, 0, 0.5);
+  }
+  .side-item,
+  .sidebar .row {
+    min-height: 44px;
+  }
+  .sidebar .row .twisty {
+    width: 32px;
+    height: 44px;
+  }
+
+  .main-header {
+    padding: 10px 14px 8px;
+  }
+  .main-header-top {
+    align-items: center;
+  }
+  .view-controls {
+    width: 100%;
+  }
+  .view-controls .segmented {
+    margin-left: auto;
+  }
+  .segmented button {
+    width: 42px;
+    height: 36px;
+  }
+  .view-controls .btn {
+    height: 38px;
+  }
+  .view-controls > .toggle:last-child {
+    display: none; /* the details panel opens from a bookmark */
+  }
+  .subcollections,
+  .bulk-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .subcollections .chip,
+  .bulk-bar > * {
+    flex: 0 0 auto;
+  }
+  .subcollections .chip {
+    min-height: 36px;
+  }
+  .bulk-bar {
+    flex: 0 0 auto;
+    padding: 8px 14px;
+  }
+  .bulk-bar .btn {
+    height: 40px;
+  }
+
+  /* The list */
+  .items {
+    padding: 6px 8px 96px;
+  }
+  .item:hover {
+    background: none;
+  }
+  .item:active,
+  .item.selected {
+    background: var(--accent-soft);
+  }
+  .item:not(.selected):hover .check {
+    display: none;
+  }
+  .item-title {
+    font-size: 15px;
+  }
+  .item-more {
+    position: absolute;
+    top: 4px;
+    right: 0;
+    z-index: 2;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-dim);
+  }
+  .item-more svg {
+    width: 20px;
+    height: 20px;
+    pointer-events: none;
+  }
+  .layout-list .item {
+    padding: 11px 44px 11px 12px;
+  }
+  .layout-list .item-title {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .layout-headlines .item {
+    min-height: 48px;
+    padding: 4px 44px 4px 12px;
+  }
+  .layout-headlines .item-tags,
+  .layout-headlines .item-date,
+  .layout-headlines .item-domain {
+    display: none;
+  }
+  .layout-list .check,
+  .layout-headlines .check {
+    left: 10px;
+  }
+  .layout-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .layout-moodboard {
+    columns: 2;
+    column-gap: 8px;
+  }
+  .layout-cards .item-more,
+  .layout-moodboard .item-more {
+    top: auto;
+    bottom: 0;
+  }
+  .layout-cards .item-date,
+  .layout-moodboard .item-date {
+    display: none;
+  }
+  .layout-cards .item-meta,
+  .layout-moodboard .item-meta {
+    padding-right: 30px; /* room for the menu button */
+    overflow: hidden;
+  }
+
+  /* Details fill the screen */
+  .inspector-pane {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: block;
+    border: 0;
+    background: var(--bg);
+    overflow-y: auto;
+  }
+  .inspector-pane[hidden] {
+    display: none;
+  }
+  .sheet-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    font-size: 16px;
+  }
+  .sheet-bar .btn {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: none;
+  }
+  .sheet-bar .btn svg {
+    width: 22px;
+    height: 22px;
+  }
+  .inspector {
+    padding: 14px 16px 40px;
+  }
+  .inspector .btn,
+  .modal .btn {
+    min-height: 42px;
+  }
+
+  /* Only worth its space when something is wrong */
+  .statusbar {
+    display: none;
+  }
+  .statusbar.failed {
+    display: flex;
+  }
+  .statusbar.failed > :not(#save-status) {
+    display: none;
+  }
+
+  /* Menus and windows come up from the bottom */
+  .menu {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    max-width: none;
+    max-height: 78dvh;
+    padding: 8px 8px 14px;
+    border-width: 1px 0 0;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+  }
+  .menu-item {
+    min-height: 46px;
+    font-size: 15px;
+    gap: 14px;
+  }
+  .menu-icon,
+  .menu-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .menu .menu-hint {
+    display: none;
+  }
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+    backdrop-filter: none;
+  }
+  .modal,
+  .modal.wide {
+    width: 100%;
+    max-height: 94dvh;
+    border-width: 1px 0 0;
+    border-radius: 18px 18px 0 0;
+  }
+  .modal.reader-modal,
+  .modal.exact-modal {
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .reader-selection {
+    bottom: 150px;
+    white-space: nowrap;
+  }
+  .reader-selection .hl-dot {
+    width: 32px;
+    height: 32px;
+  }
+  .add-hint {
+    display: none;
+  }
+  .modal .icon-only {
+    width: 44px;
+    height: 44px;
+  }
+  .modal-footer {
+    flex-wrap: wrap;
+  }
+  .modal .grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .modal input:not([type="checkbox"], [type="radio"]),
+  .modal textarea,
+  .modal select,
+  .inspector input,
+  .inspector textarea,
+  .inspector select {
+    font-size: 16px;
+  }
+  .modal .check,
+  .setting {
+    min-height: 44px;
+  }
+  .setting input,
+  .modal .check input {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+  }
+  .pick-item {
+    min-height: 46px;
+  }
+  .tutorial-backdrop {
+    padding: 12px;
+  }
+  .toasts {
+    left: 12px;
+    right: 12px;
+    bottom: 88px; /* above the Add button and the buttons of a window */
+    transform: none;
+    align-items: stretch;
+  }
 }

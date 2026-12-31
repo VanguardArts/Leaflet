@@ -5,6 +5,7 @@
 // set of generic sample bookmarks so the user can practice. The sample is
 // always opt-in and undoable; nothing is loaded unless the user asks for it.
 
+import { phoneLayout } from "./phone";
 import {
   ICON_LEAF,
   ICON_FOLDER,
@@ -79,6 +80,8 @@ interface Step {
   icon: string;
   title: string;
   html: string;
+  /** Shown instead on a phone, which has no shortcuts or drag and drop. */
+  phone?: string;
   /** Render the interactive "choose your start" cards (final step). */
   choice?: boolean;
 }
@@ -117,6 +120,13 @@ const STEPS: Step[] = [
           or Trash. <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to select many.</li>
       </ul>
     `,
+    phone: `
+      <ul class="tips">
+        <li>In any app, tap <strong>Share</strong> and choose <strong>Leaflet</strong> to save a link.</li>
+        <li>Or tap <strong>＋</strong> to type or paste one. Leaflet fetches its title, description and preview image.</li>
+        <li><strong>Tap</strong> a bookmark to open it. Tap <strong>⋮</strong> or hold it for everything else, including picking several at once.</li>
+      </ul>
+    `,
   },
   {
     icon: ICON_PENCIL,
@@ -129,6 +139,12 @@ const STEPS: Step[] = [
           <kbd>Del</kbd> sends to the trash.</li>
         <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
           undo and redo. Everything autosaves, with daily backups.</li>
+      </ul>
+    `,
+    phone: `
+      <ul class="tips">
+        <li>Choose <strong>⋮ → Details</strong> to edit a bookmark's title, URL, <strong>note</strong>, <strong>tags</strong> and collection.</li>
+        <li>Undo and redo are under <strong>⋮</strong> at the top. Everything autosaves, with daily backups.</li>
       </ul>
     `,
   },
@@ -146,6 +162,12 @@ const STEPS: Step[] = [
           with <kbd>1</kbd>–<kbd>4</kbd>.</li>
       </ul>
     `,
+    phone: `
+      <ul class="tips">
+        <li>Search looks in titles, URLs, notes, tags and saved pages. Try <code>#tag</code>, <code>site:github.com</code>, <code>type:video</code> or <code>is:favorite</code>.</li>
+        <li>Switch between <strong>list, cards, headlines and moodboard</strong> with the buttons above the list.</li>
+      </ul>
+    `,
   },
   {
     icon: ICON_SAVE,
@@ -157,6 +179,12 @@ const STEPS: Step[] = [
         <li><kbd>Ctrl</kbd>+<kbd>E</kbd> exports HTML, JSON, CSV or Markdown.
           Link a <strong>bookmarks.html</strong> (<kbd>Ctrl</kbd>+<kbd>O</kbd>) to
           keep it in sync automatically.</li>
+      </ul>
+    `,
+    phone: `
+      <ul class="tips">
+        <li>Already use Leaflet on a computer? In <strong>Settings → Sync</strong>, choose the folder that Syncthing or a similar app shares with it.</li>
+        <li><strong>⋮ → Import bookmarks</strong> reads browser HTML, Raindrop, Pocket, Pinboard, CSV or plain URL lists.</li>
       </ul>
     `,
     choice: true,
@@ -357,7 +385,7 @@ export function showTutorial(hooks: TutorialHooks): void {
     body.appendChild(head);
 
     const content = el("div", "tutorial-step-content");
-    content.innerHTML = step.html;
+    content.innerHTML = (phoneLayout() && step.phone) || step.html;
     body.appendChild(content);
 
     // Inject the static demo tree where referenced.

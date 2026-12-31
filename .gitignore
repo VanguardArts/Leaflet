@@ -5,7 +5,11 @@ dist/
 
 # Rust / Tauri
 src-tauri/target/
-src-tauri/gen/
+src-tauri/gen/schemas/
+
+# Android signing keys never belong here
+*.jks
+*.keystore
 
 # Editors
 .vscode/

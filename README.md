@@ -16,7 +16,7 @@
 
 ---
 
-**Leaflet** is a desktop bookmark manager in the spirit of Raindrop — but native,
+**Leaflet** is a bookmark manager in the spirit of Raindrop — but native,
 private, and fully open source. Your bookmarks live in a single human-readable
 library that is saved locally, backed up daily, and round-trips to the
 [Netscape bookmarks file](#-file-format--storage) format that every browser speaks.
@@ -64,6 +64,11 @@ Settings → Privacy & Security).
   ```bash
   sudo dnf install ./Leaflet-*.x86_64.rpm
   ```
+
+### 🤖 Android
+The Android app (Android 7 and later) is **in development and not in a release
+yet**. You can [build it yourself](CONTRIBUTING.md#android) today. See
+[Leaflet on Android](docs/android.md) for what it does and how to sync it.
 
 Prefer to build it yourself? See [Getting started](#-getting-started).
 
@@ -186,8 +191,9 @@ your platform. This **permanently removes your library and its backups**. A
   one file that contains no scripts and needs no network.
 - **Reader** with **highlights** in five colors and notes. Highlights made in the
   browser show up here, and the other way round.
-- **Reminders** for links you want to come back to. They appear while Leaflet is
-  running; missed ones appear at the next start.
+- **Reminders** for links you want to come back to. On a
+  computer they appear while Leaflet is running, and missed ones at the next
+  start. On Android they also appear when Leaflet is closed.
 
 **Find**
 - **Search with operators**: `#tag`, `site:`, `type:video|article|image|document|audio`,
@@ -217,8 +223,8 @@ your platform. This **permanently removes your library and its backups**. A
   See [the API guide](docs/api.md).
 
 **Sync and share**
-- **Sync between computers** through a folder you already share with Syncthing,
-  Nextcloud, Dropbox or similar, with no account. Changes made on two computers
+- **Sync between devices** through a folder you already share with Syncthing,
+  Nextcloud, Dropbox or similar, with no account. Changes made on two devices
   are merged field by field.
 - **Share a collection** as a single web page with a search box, ready to send or
   upload, or as an RSS feed (0.7.0). Notes and highlights stay out unless you
@@ -320,6 +326,11 @@ your platform. This **permanently removes your library and its backups**. A
   </tr>
 </table>
 
+<p align="center">
+  <img src="docs/screenshots/android.png" alt="Leaflet — Android app (in development)" width="560" /><br />
+  <sub>The Android app, in development</sub>
+</p>
+
 <sub>Screenshots show a small set of generic sample bookmarks — never any real
 user data. Leaflet ships and launches empty.</sub>
 
@@ -374,8 +385,8 @@ Installers/bundles for your platform are written to `src-tauri/target/release/bu
 
 ## 🧱 Tech stack
 
-- **[Tauri 2](https://tauri.app)** — small, secure Rust desktop shell
-  (Windows, macOS, Linux)
+- **[Tauri 2](https://tauri.app)** — small, secure Rust shell
+  (Windows, macOS, Linux, Android)
 - **TypeScript** (strict) + **Vite** — frontend tooling
 - **Hand-built CSS design system** — no UI framework; a small, auditable,
   dependency-light codebase

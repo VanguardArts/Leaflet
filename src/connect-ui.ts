@@ -1,7 +1,7 @@
 // Leaflet — Settings sections for the browser extension and for sync.
 
 import { copyText, openLink } from "./actions";
-import { isTauri, native } from "./backend";
+import { isAndroid, isTauri, native } from "./backend";
 import { applyBridgeSetting, bridgeStatus } from "./bridge";
 import { saveSettings, state } from "./store";
 import { syncNow, syncStatus, turnSyncOff, turnSyncOn } from "./sync";
@@ -20,7 +20,7 @@ interface Connection {
 }
 
 export function extensionSettings(): HTMLElement[] {
-  if (!isTauri()) return [];
+  if (!isTauri() || isAndroid()) return [];
   const list = h("div.connections");
   const status = h("p.muted");
   const draw = async () => {
@@ -56,7 +56,7 @@ export function extensionSettings(): HTMLElement[] {
 
 /** Access tokens for scripts and AI assistants. */
 export function tokenSettings(): HTMLElement[] {
-  if (!isTauri()) return [];
+  if (!isTauri() || isAndroid()) return [];
   const list = h("div.connections");
   const draw = async () => {
     const found = (await native<Connection[]>("bridge_connections")).filter((c) => c.app);
@@ -133,10 +133,10 @@ export function syncSettings(): HTMLElement[] {
     box.replaceChildren(
       h("p.muted", {
         textContent: !folder
-          ? "Choose a folder that Syncthing, Nextcloud, Dropbox or a similar service shares between your computers. Leaflet keeps your library in step through it, with no account."
+          ? "Choose a folder that Syncthing, Nextcloud, Dropbox or a similar service shares between your devices. Leaflet keeps your library in step through it, with no account."
           : syncStatus.error
             ? `Sync problem: ${syncStatus.error}`
-            : `On, in ${folder}.${syncStatus.at ? ` Last checked ${relativeTime(syncStatus.at / 1000)}.` : ""}`,
+            : `On, in ${state.settings.syncFolderName || folder}.${syncStatus.at ? ` Last checked ${relativeTime(syncStatus.at / 1000)}.` : ""}`,
       }),
       folder
         ? h(
@@ -149,5 +149,5 @@ export function syncSettings(): HTMLElement[] {
     );
   };
   draw();
-  return [h("h3.settings-h", { textContent: "Sync between computers" }), box];
+  return [h("h3.settings-h", { textContent: "Sync between devices" }), box];
 }

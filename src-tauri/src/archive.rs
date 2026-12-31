@@ -5,6 +5,7 @@
 //   <app data>/pages/<bookmark id>.html   exact copy of a page, if one was made
 //   <app data>/files/<name>               files added to the library
 
+use crate::folder::{Entry, Folder};
 use base64::Engine;
 use futures::stream::{self, StreamExt};
 use serde::Serialize;
@@ -309,6 +310,14 @@ async fn fetch_style(client: &reqwest::Client, url: &str) -> Option<Stylesheet> 
 /// Copy a file into the library folder. Returns the name it is stored under.
 #[tauri::command]
 pub async fn add_file(app: AppHandle, path: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    if path.starts_with("content://") {
+        let device = crate::device::Device::of(&app);
+        let dir = sub_dir(&app, "files")?;
+        let target = free_name(&dir, &device.document_name(&path)?)?;
+        device.copy_document(&path, &dir.join(&target), MAX_FILE)?;
+        return Ok(target);
+    }
     let source = PathBuf::from(&path);
     let meta = fs::metadata(&source).map_err(|e| e.to_string())?;
     if !meta.is_file() {
@@ -382,8 +391,6 @@ pub async fn read_file(app: AppHandle, name: String) -> Result<tauri::ipc::Respo
 // Sync folder (Syncthing, Nextcloud, Dropbox, a network share…)
 // ---------------------------------------------------------------------------
 
-const SYNC_DIR: &str = "Leaflet sync";
-
 #[derive(Serialize)]
 pub struct DeviceFile {
     device: String,
@@ -393,48 +400,44 @@ pub struct DeviceFile {
 /// Write this device's file. Each device only ever writes its own, so the
 /// folder service never sees two devices changing the same file.
 #[tauri::command]
-pub async fn sync_write(folder: String, device: String, text: String) -> Result<(), String> {
-    let dir = PathBuf::from(folder).join(SYNC_DIR);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    crate::storage::atomic_write(&dir.join(format!("{}.json", safe_name(&device)?)), &text)
+pub async fn sync_write(
+    app: AppHandle,
+    folder: String,
+    device: String,
+    text: String,
+) -> Result<(), String> {
+    let name = format!("{}.json", safe_name(&device)?);
+    let outgoing = crate::storage::data_path(&app)?.join("sync-outgoing.json");
+    crate::storage::atomic_write(&outgoing, &text)?;
+    let stored = Folder::open(&app, &folder)?.store("", &name, &outgoing);
+    let _ = fs::remove_file(outgoing);
+    stored
 }
 
 /// Read the other devices' files that changed since `seen` (device → stamp).
 #[tauri::command]
 pub async fn sync_read(
+    app: AppHandle,
     folder: String,
     device: String,
     seen: HashMap<String, String>,
 ) -> Result<(Vec<DeviceFile>, HashMap<String, String>), String> {
-    let root = PathBuf::from(folder);
-    if !root.is_dir() {
-        return Err("The sync folder is not available.".into());
-    }
+    let folder = Folder::open(&app, &folder)?;
+    let incoming = crate::storage::data_path(&app)?.join("sync-incoming.json");
     let mut files = Vec::new();
     let mut stamps = HashMap::new();
-    for entry in fs::read_dir(root.join(SYNC_DIR))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
+    for Entry { name, stamp } in folder.list("")? {
         let Some(id) = name.strip_suffix(".json") else {
             continue;
         };
-        let Ok(meta) = entry.metadata() else { continue };
-        if id == device || !meta.is_file() {
+        if id == device {
             continue;
         }
-        let modified = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_millis());
-        let stamp = format!("{modified}-{}", meta.len());
         if seen.get(id) != Some(&stamp) {
-            match fs::read_to_string(entry.path()) {
+            let text = folder
+                .fetch("", &name, &incoming)
+                .and_then(|_| fs::read_to_string(&incoming).map_err(|e| e.to_string()));
+            match text {
                 Ok(text) => files.push(DeviceFile {
                     device: id.into(),
                     text,
@@ -444,6 +447,7 @@ pub async fn sync_read(
         }
         stamps.insert(id.to_string(), stamp);
     }
+    let _ = fs::remove_file(incoming);
     Ok((files, stamps))
 }
 
@@ -479,25 +483,20 @@ pub async fn sync_assets(
     pages: Vec<String>,
     files: Vec<String>,
 ) -> Result<usize, String> {
-    let root = PathBuf::from(folder).join(SYNC_DIR);
+    let folder = Folder::open(&app, &folder)?;
     let mut copied = 0;
     for (kind, names) in [("pages", page_names(&pages).collect()), ("files", files)] {
         let here = sub_dir(&app, kind)?;
-        let there = root.join(kind);
-        fs::create_dir_all(&there).map_err(|e| e.to_string())?;
+        let there: HashSet<String> = folder.list(kind)?.into_iter().map(|e| e.name).collect();
         for name in names {
             let Ok(name) = safe_name(&name) else { continue };
-            let (a, b) = (here.join(name), there.join(name));
-            let (from, to) = match (a.exists(), b.exists()) {
-                (true, false) => (a, b),
-                (false, true) => (b, a),
+            let local = here.join(name);
+            let done = match (local.exists(), there.contains(name)) {
+                (true, false) => folder.store(kind, name, &local),
+                (false, true) => folder.fetch(kind, name, &local),
                 _ => continue,
             };
-            let part = to.with_file_name(format!("{name}.part"));
-            if fs::copy(&from, &part)
-                .and_then(|_| fs::rename(&part, &to))
-                .is_ok()
-            {
+            if done.is_ok() {
                 copied += 1;
             }
         }

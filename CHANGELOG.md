@@ -4,6 +4,22 @@ All notable changes to Leaflet are documented here. This project follows
 [Semantic Versioning](https://semver.org) and the spirit of
 [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+### Added
+- **Android app** (in development, built from source for now): the whole library on
+  your phone, a **Save to Leaflet** entry in the Share menu, saved and exact
+  copies, highlights, files, and reminders that appear when Leaflet is closed.
+  It syncs with your computers through the same shared folder. See
+  [docs/android.md](docs/android.md).
+
+### Fixed
+- **Save a readable copy of new bookmarks** now also applies to links added in the
+  app. Before, it worked only for pages saved with the browser extension.
+- PDF text can be read on systems with an older WebView.
+- A file one device can't read is no longer marked as having no text for the
+  other devices you sync with.
+
 ## [0.7.0] - 2026-12-31
 
 ### Added

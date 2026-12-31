@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">"Leaflet"</string>
+    <string name="main_activity_title">"Leaflet"</string>
+    <string name="share_label">Save to Leaflet</string>
+</resources>

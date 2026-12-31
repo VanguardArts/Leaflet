@@ -38,8 +38,10 @@ function zipText(bytes: Uint8Array, wanted: RegExp, read: (s: string) => string)
 }
 
 async function pdfText(bytes: Uint8Array): Promise<string> {
-  const [pdfjs, worker] = await Promise.all([import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")]);
-  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  await import("./older-webviews");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  if (typeof Worker === "undefined") pdfjs.GlobalWorkerOptions.workerSrc = "pdfjs-dist/legacy/build/pdf.worker.min.mjs"; // tests
+  else pdfjs.GlobalWorkerOptions.workerPort ??= new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" });
   const task = pdfjs.getDocument({ data: bytes, verbosity: 0 });
   try {
     const doc = await task.promise;
@@ -71,13 +73,24 @@ export async function extractText(name: string, bytes: Uint8Array): Promise<stri
   return squash(text.slice(0, MAX_TEXT));
 }
 
+/** Files this device couldn't read. Kept here, not in the shared folder: another device may manage. */
+const UNREADABLE_KEY = "leaflet.unreadableFiles";
+function unreadable(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(UNREADABLE_KEY) ?? "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
 async function indexFile(id: string, file: string): Promise<void> {
   let text = "";
   try {
     text = await extractText(file, new Uint8Array(await native<ArrayBuffer>("read_file", { name: file })));
   } catch (e) {
-    // Remembered as having no text, so that it is not tried at every start.
     console.warn(`No text read from ${file}`, e);
+    localStorage.setItem(UNREADABLE_KEY, JSON.stringify([...unreadable().add(id)])); // don't try at every start
+    return;
   }
   const node = getNode(id);
   if (!node) return;
@@ -91,6 +104,7 @@ export function indexFiles(): Promise<void> {
   if (!isTauri()) return Promise.resolve();
   running ??= (async () => {
     const files = new Map(allBookmarks(state.lib.forest).filter((i) => i.node.file).map((i) => [i.node.id, i.node.file!]));
+    for (const id of unreadable()) files.delete(id);
     if (!files.size) return;
     for (const id of await native<string[]>("missing_pages", { ids: [...files.keys()] })) {
       const file = files.get(id)!;

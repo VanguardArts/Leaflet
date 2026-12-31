@@ -107,7 +107,8 @@ import { confirmDialog, esc, formatDate, formatDateTime, h, highlight, promptDia
 import { initBridge } from "./bridge";
 import { indexFiles } from "./file-text";
 import { EXTENSION_HELP } from "./connect-ui";
-import { archiveMany, highlightCard, openExact, openReader, searchPages } from "./pages";
+import { archiveMany, highlightCard, keepCopy, openExact, openReader, searchPages } from "./pages";
+import { initPhone, onLayoutChange, openDrawer, paintBars, phoneLayout } from "./phone";
 import { initReminders, reminderDialog } from "./reminders";
 import { initSync } from "./sync";
 import { checkForUpdates, initUpdates, updateDialog } from "./updates-ui";
@@ -152,6 +153,7 @@ function applyAppearance(): void {
   localStorage.setItem(ACCENT_KEY, accent);
   const btn = document.querySelector<HTMLElement>("#btn-theme");
   if (btn) btn.innerHTML = theme === "dark" ? I.ICON_MOON : I.ICON_SUN;
+  paintBars(theme === "dark");
 }
 
 function setTheme(t: Theme): void {
@@ -182,6 +184,10 @@ let lastRenderKey = "";
 let itemsKey = "";
 let drawnKey = "";
 let sidebarKey = "";
+/** On phones details cover the list, so they open only on request… */
+let detailsOpen = false;
+/** …and a tap opens a link, unless the user is picking several. */
+let selecting = false;
 const collapsedTags = new Set<string>(JSON.parse(localStorage.getItem("leaflet.closedTags") ?? "[]"));
 
 const tagsNow = derived((lib) => tagCounts(lib.forest));
@@ -193,6 +199,9 @@ let tagsCollapsed = localStorage.getItem("leaflet.tagsCollapsed") === "1";
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
 function setView(v: View): void {
+  openDrawer(false);
+  detailsOpen = false;
+  selecting = false;
   state.view = v;
   state.selection.clear();
   state.focusId = null;
@@ -217,6 +226,7 @@ function sameView(a: View, b: View): boolean {
 function buildShell(): void {
   $("#app").innerHTML = `
     <header class="toolbar">
+      <button id="btn-menu" class="btn icon-btn phone-only" type="button" aria-label="Collections">${I.ICON_MENU}</button>
       <div class="brand">
         <span class="brand-icon">${I.ICON_LEAF}</span>
         <span class="brand-name">Leaflet</span>
@@ -230,6 +240,7 @@ function buildShell(): void {
       <div class="toolbar-actions">
         <button id="btn-update" class="btn primary" hidden>${I.ICON_REFRESH}<span>Update</span></button>
         <button id="btn-add" class="btn primary" title="Add bookmark (Ctrl+N)">${I.ICON_PLUS}<span>Add</span></button>
+        <button id="btn-more" class="btn icon-btn phone-only" type="button" aria-label="More">${I.ICON_MORE}</button>
         <span class="sep"></span>
         <button id="btn-undo" class="btn icon-btn" title="Undo (Ctrl+Z)">${I.ICON_UNDO}</button>
         <button id="btn-redo" class="btn icon-btn" title="Redo (Ctrl+Shift+Z)">${I.ICON_REDO}</button>
@@ -246,6 +257,7 @@ function buildShell(): void {
     </header>
 
     <main class="content">
+      <div class="scrim" id="scrim"></div>
       <nav class="sidebar" id="sidebar" aria-label="Collections"></nav>
       <section class="main-pane">
         <div class="main-header" id="main-header"></div>
@@ -253,6 +265,10 @@ function buildShell(): void {
         <div class="items" id="items" tabindex="0" role="listbox" aria-multiselectable="true"></div>
       </section>
       <aside class="inspector-pane" id="inspector-pane">
+        <div class="sheet-bar phone-only">
+          <button id="btn-close-details" class="btn icon-btn" type="button" aria-label="Back">${I.ICON_BACK}</button>
+          <strong>Details</strong>
+        </div>
         <div id="inspector" class="inspector"></div>
       </aside>
     </main>
@@ -280,6 +296,8 @@ function hitsVersion(): number {
   return hitsCount;
 }
 
+const inspectorShown = (): boolean => (phoneLayout() ? detailsOpen : state.inspectorOpen);
+
 function render(): void {
   const key = `${viewKey(state.view)}|${state.query}|${state.sort}|${state.includeNested}`;
   if (key !== lastRenderKey) {
@@ -302,7 +320,8 @@ function render(): void {
   renderItems();
   renderInspector();
   renderStatus();
-  $("#inspector-pane").hidden = !state.inspectorOpen;
+  if (!state.selection.size) selecting = false;
+  $("#inspector-pane").hidden = !inspectorShown();
   $<HTMLButtonElement>("#btn-undo").disabled = !canUndo();
   $<HTMLButtonElement>("#btn-redo").disabled = !canRedo();
   $("#btn-undo").title = canUndo() ? `Undo ${undoLabel()} (Ctrl+Z)` : "Nothing to undo";
@@ -607,8 +626,9 @@ function selectedIds(): string[] {
 function renderBulkBar(): void {
   const bar = $("#bulk-bar");
   const n = state.selection.size;
-  bar.hidden = n < 2;
-  if (n < 2) return;
+  const min = selecting ? 1 : 2;
+  bar.hidden = n < min;
+  if (n < min) return;
   const ids = selectedIds();
   const inTrash = state.view.kind === "trash";
   const btn = (label: string, icon: string, run: () => void, cls = "") =>
@@ -837,7 +857,7 @@ function itemEl(item: Item, terms: string[], showPath: boolean): HTMLElement {
   const star = n.favorite ? `<span class="fav" title="Favorite">${I.ICON_STAR_FILLED}</span>` : "";
   const broken = n.broken ? `<span class="badge danger" title="This link looked dead at the last check">broken</span>` : "";
   const marks = broken + extras;
-  const check = `<span class="check" title="Select">${I.ICON_CHECK}</span>`;
+  const check = `<span class="check" title="Select">${I.ICON_CHECK}</span><button class="item-more phone-only" type="button" aria-label="Options">${I.ICON_MORE}</button>`;
   const quote = state.view.kind === "highlights" ? n.highlights?.map((x) => `“${x.text}”`).join("  ") : "";
   const desc = quote || n.note || n.excerpt || "";
   const icon = n.type === "folder" ? `<span class="kind-icon">${I.ICON_FOLDER}</span>` : faviconHtml(n);
@@ -883,21 +903,21 @@ function emptyStateEl(): HTMLElement {
         <button class="btn secondary" data-act="import">Import bookmarks</button>
         <button class="btn secondary" data-act="tour">Take the tour</button>
       </div>
-      <p class="muted small">Tip: paste a URL anywhere (Ctrl+V) or drag a link in from your browser.</p>`;
+      <p class="muted small">${phoneLayout() ? "Tip: in your browser, tap Share and choose Leaflet." : "Tip: paste a URL anywhere (Ctrl+V) or drag a link in from your browser."}</p>`;
     box.querySelector('[data-act="add"]')!.addEventListener("click", () => openAddDialog());
     box.querySelector('[data-act="import"]')!.addEventListener("click", () => void importFromFile());
     box.querySelector('[data-act="tour"]')!.addEventListener("click", () => showTutorial(tutorialHooks()));
     return box;
   }
   const messages: Partial<Record<View["kind"], string>> = {
-    favorites: "No favorites yet. Press F or click the star on a bookmark to add one.",
+    favorites: "No favorites yet. Use the star in a bookmark's details to add one.",
     trash: "The trash is empty.",
     duplicates: "No duplicate links. Nice and tidy!",
-    broken: "No broken links found. Use Tools → Check links to scan your library.",
+    broken: "No broken links found. Use Tools → Check all links to scan your library.",
     untagged: "Every bookmark has at least one tag.",
     recent: "Nothing added in the last 30 days.",
     unsorted: "Nothing unsorted — every bookmark lives in a collection.",
-    collection: "This collection is empty. Add a link, or drag bookmarks onto it in the sidebar.",
+    collection: "This collection is empty. Add a link, or move bookmarks into it.",
   };
   const text = state.query ? `Nothing matches “${state.query}” here.` : messages[v.kind] ?? "Nothing here yet.";
   return h("div.empty-state.small", {}, h("div.empty-icon", { html: I.ICON_LEAF }), h("p", { textContent: text }));
@@ -911,7 +931,7 @@ let inspectorKey = "";
 
 function renderInspector(): void {
   const panel = $("#inspector");
-  if (!state.inspectorOpen) return;
+  if (!inspectorShown()) return;
   // Don't rebuild while the user is typing in the inspector (keeps focus/caret).
   const active = document.activeElement;
   const key = `${state.focusId}|${state.selection.size}|${viewKey(state.view)}`;
@@ -1253,6 +1273,7 @@ function renderStatus(): void {
   } else {
     file.textContent = "";
   }
+  $(".statusbar").classList.toggle("failed", !!state.saveError);
   const save = $("#save-status");
   save.textContent = state.saveError ? "⚠ Save failed" : "Saved";
   save.title = state.saveError ?? "Your library is saved automatically";
@@ -1396,8 +1417,10 @@ function showTagMenu(tag: string, x: number, y: number): void {
 }
 
 function showItemMenu(id: string, x: number, y: number): void {
-  if (!state.selection.has(id)) focusItem(id);
-  const ids = targetIds();
+  // A phone shows what the menu is about by itself, and marks nothing.
+  const alone = phoneLayout() && !state.selection.has(id);
+  if (!alone && !state.selection.has(id)) focusItem(id);
+  const ids = alone ? [id] : targetIds();
   const node = getNode(id);
   if (!node) return;
   if (isInTrash(id)) {
@@ -1416,6 +1439,12 @@ function showItemMenu(id: string, x: number, y: number): void {
   showMenu(
     [
       ...(many ? [{ heading: `${ids.length} selected` }] : []),
+      ...(phoneLayout() && !many
+        ? [
+            { label: "Details", icon: I.ICON_NOTE, run: () => showDetails(id) },
+            { label: "Select", icon: I.ICON_CHECK, run: () => startSelecting(id) },
+          ]
+        : []),
       { label: many ? "Open all" : "Open", icon: I.ICON_OPEN, hint: "Enter", run: () => void openBookmarks(ids) },
       { label: many ? "Copy links" : "Copy link", icon: I.ICON_COPY, run: () => copyLinks(ids) },
       ...(!many && state.view.kind !== "collection"
@@ -1457,8 +1486,28 @@ function revealInCollection(id: string): void {
   requestAnimationFrame(() => focusItem(id));
 }
 
+function showDetails(id: string): void {
+  detailsOpen = true;
+  focusItem(id);
+  $("#inspector-pane").scrollTop = 0;
+}
+
+function closeDetails(): void {
+  detailsOpen = false;
+  if (selecting) notify();
+  else clearSelection(); // nothing left to point at in the list
+}
+
+function startSelecting(id: string): void {
+  selecting = true;
+  state.selection = new Set([id]);
+  state.anchorId = id;
+  notify();
+}
+
 function editTitle(id: string): void {
-  state.inspectorOpen = true;
+  if (phoneLayout()) detailsOpen = true;
+  else state.inspectorOpen = true;
   state.focusId = id;
   notify();
   requestAnimationFrame(() => {
@@ -1468,17 +1517,19 @@ function editTitle(id: string): void {
   });
 }
 
-function openAddDialog(folderId: string | null = currentFolderId(), url = ""): void {
+function openAddDialog(folderId: string | null = currentFolderId(), url = "", title = ""): void {
   addBookmarkDialog(
     folderId,
     (n) => {
       toast("Bookmark saved", { label: "Undo", run: () => undo() });
       const parent = findById(state.lib.forest, n.id)?.parentNode;
       const inView = items.some((i) => i.node.id === n.id) || (state.view.kind === "collection" && parent?.id === state.view.id) || state.view.kind === "all";
-      if (inView) requestAnimationFrame(() => focusItem(n.id));
+      if (inView && !phoneLayout()) requestAnimationFrame(() => focusItem(n.id));
       if (state.settings.autoFetch && isTauri() && !n.excerpt) void enrich(n.id);
+      void keepCopy(n.id);
     },
     url,
+    title,
   );
 }
 
@@ -1619,6 +1670,17 @@ function bindItems(): void {
       return;
     }
     const id = el.dataset.id!;
+    if (t.closest(".item-more")) {
+      const r = t.getBoundingClientRect();
+      return showItemMenu(id, r.left, r.bottom);
+    }
+    if (selecting) return focusItem(id, { toggle: true });
+    if (phoneLayout()) {
+      const node = getNode(id);
+      if (isInTrash(id)) return showItemMenu(id, e.clientX, e.clientY);
+      if (node?.type === "folder") return setView({ kind: "collection", id });
+      return void openBookmarks([id]);
+    }
     if (t.closest(".check")) return focusItem(id, { toggle: true });
     if (e.shiftKey) return focusItem(id, { extend: true });
     if (e.ctrlKey || e.metaKey) return focusItem(id, { toggle: true });
@@ -1865,6 +1927,7 @@ function bindToolbar(): void {
     } else if (e.key === "ArrowDown" || e.key === "Enter") {
       e.preventDefault();
       setQuery(search.value);
+      if (phoneLayout()) return search.blur();
       $("#items").focus();
       requestAnimationFrame(() => moveFocus(1, false));
     }
@@ -1901,6 +1964,25 @@ function bindToolbar(): void {
       { label: "Paste links from clipboard", icon: I.ICON_COPY, hint: "Ctrl+V", run: () => void pasteLinks() },
     ]),
   );
+  on("#btn-menu", () => openDrawer(true));
+  on("#scrim", () => openDrawer(false));
+  on("#btn-close-details", closeDetails);
+  // Buttons that don't fit on a phone, in one menu.
+  on("#btn-more", (e) => {
+    const more = e.currentTarget as HTMLElement;
+    showMenuAt(more, [
+      { label: canUndo() ? `Undo ${undoLabel()}` : "Undo", icon: I.ICON_UNDO, disabled: !canUndo(), run: () => doUndo() },
+      { label: canRedo() ? `Redo ${redoLabel()}` : "Redo", icon: I.ICON_REDO, disabled: !canRedo(), run: () => doRedo() },
+      "separator",
+      { label: "Import bookmarks…", icon: I.ICON_IMPORT, run: () => void importFromFile() },
+      { label: "Export library…", icon: I.ICON_EXPORT, run: () => exportDialog() },
+      { label: "Tools…", icon: I.ICON_TOOLS, run: () => showMenuAt(more, toolsMenu()) },
+      "separator",
+      { label: "Settings", icon: I.ICON_SETTINGS, run: () => void settingsDialog(appearanceHooks) },
+      { label: "Take the tour", icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
+      { label: "Project on GitHub", icon: I.ICON_OPEN, run: () => void openLink("https://github.com/VanguardArts/Leaflet") },
+    ]);
+  });
   on("#btn-undo", () => doUndo());
   on("#btn-redo", () => doRedo());
   on("#btn-import", (e) =>
@@ -2191,6 +2273,23 @@ function tutorialHooks(): TutorialHooks {
   };
 }
 
+/** The back button, once nothing is open in front of the list. */
+function goBack(): boolean {
+  if (detailsOpen) closeDetails();
+  else if (state.selection.size) clearSelection();
+  else if (state.query) {
+    $<HTMLInputElement>("#search").value = "";
+    setQuery("");
+    syncSearchClear();
+  } else if (state.view.kind === "collection") {
+    const path = pathTo(state.lib.forest, state.view.id) ?? [];
+    const parent = path[path.length - 2];
+    setView(parent ? { kind: "collection", id: parent.id } : { kind: "all" });
+  } else if (state.view.kind !== "all") setView({ kind: "all" });
+  else return false;
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Init
 // ---------------------------------------------------------------------------
@@ -2215,6 +2314,22 @@ async function init(): Promise<void> {
   render();
 
   window.addEventListener("beforeunload", () => void persistNow());
+  // Android may end an app that is out of sight without telling it.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) void persistNow();
+  });
+  const fitSearch = () => ($<HTMLInputElement>("#search").placeholder = phoneLayout() ? "Search" : "Search…  (#tag, site:, type:, is:favorite)");
+  fitSearch();
+  onLayoutChange(() => {
+    openDrawer(false);
+    fitSearch();
+    render();
+  });
+  initPhone({
+    back: goBack,
+    add: (url, title) => openAddDialog(currentFolderId(), url, title),
+    noLink: () => toast("There is no link in what you shared."),
+  });
   initUpdates();
   setContentSearchHook(searchPages);
   void initBridge();

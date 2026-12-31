@@ -3,7 +3,7 @@
 
 import { indexFiles } from "./file-text";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { isTauri, native } from "./backend";
+import { isAndroid, isTauri, native } from "./backend";
 import { allBookmarks, countNodes } from "./model";
 import { adoptLibrary, libraryReadable, libraryVersion, notify, saveSettings, state } from "./store";
 import { capture, emptyDoc, materialize, merge, parseDoc, sameLibrary, type SyncDoc } from "./sync-merge";
@@ -98,6 +98,8 @@ export function initSync(): void {
   if (!isTauri()) return;
   window.setInterval(() => void syncNow(), EVERY_MS);
   window.addEventListener("focus", () => void syncNow());
+  // On a phone the app may be stopped at any time once it is out of sight.
+  document.addEventListener("visibilitychange", () => void syncNow());
   void syncNow();
 }
 
@@ -116,10 +118,20 @@ export async function turnSyncOff(): Promise<void> {
   notify();
 }
 
+async function pickFolder(): Promise<{ folder: string; name: string } | null> {
+  if (isAndroid()) {
+    const { uri, name } = await native<{ uri?: string | null; name?: string | null }>("pick_folder");
+    return uri ? { folder: uri, name: name || "the folder you chose" } : null;
+  }
+  const folder = await openDialog({ directory: true, title: "Choose a folder that your devices share" });
+  return typeof folder === "string" ? { folder, name: folder } : null;
+}
+
 /** Pick a folder; when it already holds a library, ask what to do with ours. */
 export async function turnSyncOn(): Promise<boolean> {
-  const folder = await openDialog({ directory: true, title: "Choose a folder that your devices share" });
-  if (typeof folder !== "string") return false;
+  const picked = await pickFolder();
+  if (!picked) return false;
+  const { folder, name } = picked;
   let files: DeviceFile[];
   try {
     [files] = await readFolder(folder, {});
@@ -139,6 +151,7 @@ export async function turnSyncOn(): Promise<boolean> {
   await resetState();
   if (replace) adoptLibrary(materialize(docs.reduce(merge)));
   state.settings.syncFolder = folder;
+  state.settings.syncFolderName = name;
   saveSettings();
   await syncNow();
   if (syncStatus.error) toast(`Sync problem: ${syncStatus.error}`);

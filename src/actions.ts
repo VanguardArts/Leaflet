@@ -7,7 +7,8 @@ import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import type { Node } from "./model";
 import { allBookmarks, findById, makeBookmark, nowSeconds } from "./model";
-import { checkLinks, fetchMeta, isTauri, native } from "./backend";
+import { checkLinks, fetchMeta, isAndroid, isTauri, native } from "./backend";
+import { keepCopy } from "./pages";
 import { exportAs, EXPORT_FORMATS, importAny, type ExportFormat } from "./formats";
 import { serializeNetscape } from "./parser";
 import {
@@ -53,7 +54,8 @@ export async function openBookmarks(ids: string[]): Promise<void> {
 
 async function openStoredFile(name: string): Promise<void> {
   try {
-    await openPath(await native<string>("file_path", { name }));
+    if (isAndroid()) await native("open_file", { name });
+    else await openPath(await native<string>("file_path", { name }));
   } catch (e) {
     toast(`Couldn't open the file: ${e instanceof Error ? e.message : e}`);
   }
@@ -61,7 +63,7 @@ async function openStoredFile(name: string): Promise<void> {
 
 /** Copy files into the library (PDFs, images, e-books…). */
 export async function addFiles(folderId: string | null): Promise<void> {
-  if (!isTauri()) return toast("Adding files needs the Leaflet desktop app.");
+  if (!isTauri()) return toast("Adding files needs the Leaflet app.");
   const picked = await openDialog({ multiple: true, title: "Add files to Leaflet" });
   const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
   const nodes: Node[] = [];
@@ -70,7 +72,7 @@ export async function addFiles(folderId: string | null): Promise<void> {
       const file = await native<string>("add_file", { path });
       nodes.push({ ...makeBookmark(baseName(file), `file:///${encodeURIComponent(file)}`), file });
     } catch (e) {
-      toast(`Couldn't add ${path.split(/[\\/]/).pop()}: ${e}`);
+      toast(`Couldn't add ${isAndroid() ? "the file" : path.split(/[\\/]/).pop()}: ${e}`);
     }
   }
   if (!nodes.length) return;
@@ -193,7 +195,7 @@ export async function enrich(id: string, force = false): Promise<boolean> {
 
 export async function refreshMetadata(ids: string[], force = true): Promise<void> {
   if (!isTauri()) {
-    toast("Fetching page details needs the Leaflet desktop app.");
+    toast("Fetching page details needs the Leaflet app.");
     return;
   }
   const targets = ids.filter((id) => {
@@ -236,7 +238,7 @@ export function idsMissingMetadata(): string[] {
 
 export async function checkLinksFor(ids: string[]): Promise<void> {
   if (!isTauri()) {
-    toast("Link checking needs the Leaflet desktop app.");
+    toast("Link checking needs the Leaflet app.");
     return;
   }
   const nodes = ids.map(getNode).filter((n): n is Node => !!n && n.type === "bookmark" && isWebUrl(n.url));
@@ -282,9 +284,12 @@ export function quickAddUrls(urls: string[], folderId: string | null): void {
   if (!nodes.length) return;
   addBookmarks(folderId, nodes, nodes.length > 1 ? `Add ${nodes.length} links` : "Add link");
   toast(nodes.length === 1 ? "Link saved" : `${nodes.length} links saved`, { label: "Undo", run: () => undo() });
-  if (state.settings.autoFetch && isTauri()) {
-    void pool(nodes.map((n) => n.id), 4, async (id) => void (await enrich(id)), () => false);
-  }
+  if (!isTauri()) return;
+  const finish = async (id: string) => {
+    if (state.settings.autoFetch) await enrich(id);
+    await keepCopy(id);
+  };
+  void pool(nodes.map((n) => n.id), 4, finish, () => false);
 }
 
 // ---------------------------------------------------------------------------
@@ -402,7 +407,7 @@ export async function exportLibrary(format: ExportFormat, folderId: string | nul
     const path = await saveDialog({ defaultPath: filename, filters: [{ name: fmt.label, extensions: [fmt.ext] }] });
     if (!path) return;
     await writeTextFile(path, text);
-    toast(`Exported to ${path.split(/[\\/]/).pop()}`);
+    toast(isAndroid() ? "Exported" : `Exported to ${path.split(/[\\/]/).pop()}`);
   } else {
     downloadText(text, filename, fmt.mime);
   }

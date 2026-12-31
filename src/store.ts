@@ -50,6 +50,8 @@ export interface Settings {
   autoExact: boolean;
   /** Folder shared with other devices, or "" when sync is off. */
   syncFolder: string;
+  /** What to call the folder: on Android `syncFolder` is not a readable path. */
+  syncFolderName: string;
 }
 
 const SETTINGS_KEY = "leaflet.settings";
@@ -68,6 +70,7 @@ const DEFAULT_SETTINGS: Settings = {
   autoArchive: true,
   autoExact: false,
   syncFolder: "",
+  syncFolderName: "",
 };
 
 function readJson<T>(key: string, fallback: T): T {

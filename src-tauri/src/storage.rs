@@ -15,6 +15,10 @@ const KEEP_BACKUPS: usize = 14;
 
 pub fn data_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    // Android's data folder also holds the system's and the WebView's files.
+    // Files here can be handed to other apps; see file_paths.xml.
+    #[cfg(target_os = "android")]
+    let dir = dir.join("files/leaflet");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
@@ -45,6 +49,7 @@ pub fn atomic_write(path: &Path, contents: &str) -> Result<(), String> {
 }
 
 /// Like `atomic_write`, readable by the current user only (where supported).
+#[cfg(desktop)]
 pub fn atomic_write_private(path: &Path, contents: &str) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     let _ = fs::remove_file(&tmp);

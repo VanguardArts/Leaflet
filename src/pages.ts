@@ -1,6 +1,6 @@
 // Leaflet — saved page copies: making them, searching them, and the reader.
 
-import { native, fetchFullPage, isTauri } from "./backend";
+import { native, fetchFullPage, isAndroid, isTauri } from "./backend";
 import { openLink, runBatch } from "./actions";
 import { HIGHLIGHT_COLORS, nowSeconds, walk, type HighlightColor, type Node } from "./model";
 import { forDisplay, makeExact, type Loader } from "./exact-copy";
@@ -32,13 +32,19 @@ export async function archivePage(id: string, html?: string, exact = state.setti
   if (exact) await saveExact(id, page);
 }
 
+/** Save a copy of a new bookmark in the background, if the user wants copies. */
+export async function keepCopy(id: string, html?: string): Promise<void> {
+  if (!isTauri() || !state.settings.autoArchive) return;
+  await archivePage(id, html).catch(() => {}); // the bookmark itself is stored
+}
+
 async function saveExact(id: string, page: { html: string; finalUrl: string }): Promise<void> {
   const html = await makeExact(page.html, page.finalUrl, loader);
   if (getNode(id)) await native("save_exact", { id, html });
 }
 
 export async function archiveMany(ids: string[]): Promise<void> {
-  if (!isTauri()) return toast("Saving pages needs the Leaflet desktop app.");
+  if (!isTauri()) return toast("Saving pages needs the Leaflet app.");
   const targets = ids.filter((id) => isWebUrl(getNode(id)?.url ?? ""));
   if (!targets.length) return toast("Nothing to save.");
   if (targets.length === 1) {
@@ -156,12 +162,24 @@ export function showReader(node: Node, copy: PageCopy): void {
     }),
   );
   m.root.append(bar);
-  body.addEventListener("mouseup", () => {
+  const offer = () => {
     const sel = getSelection();
     const text = sel?.toString().trim() ?? "";
     bar.hidden = !text || !sel!.rangeCount || !body.contains(sel!.getRangeAt(0).commonAncestorContainer);
     if (!bar.hidden) pendingText = text;
-  });
+  };
+  body.addEventListener("mouseup", offer);
+  if (isAndroid()) {
+    // Selecting by touch sends no mouse events. Wait a moment before hiding
+    // the colors: touching one of them ends the selection first.
+    let timer: number | undefined;
+    const changed = () => {
+      if (!m.root.isConnected) return document.removeEventListener("selectionchange", changed);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(offer, 350);
+    };
+    document.addEventListener("selectionchange", changed);
+  }
   body.addEventListener("click", (e) => {
     const a = (e.target as HTMLElement).closest("a");
     if (!a) return;
