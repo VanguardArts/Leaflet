@@ -4,7 +4,7 @@ All notable changes to Leaflet are documented here. This project follows
 [Semantic Versioning](https://semver.org) and the spirit of
 [Keep a Changelog](https://keepachangelog.com).
 
-## [0.6.0] - Unreleased
+## [0.6.0] - 2026-12-31
 
 ### Added
 - **Browser extension** for Chromium browsers and Firefox 140+: save pages, links
