@@ -4,7 +4,7 @@ All notable changes to Leaflet are documented here. This project follows
 [Semantic Versioning](https://semver.org) and the spirit of
 [Keep a Changelog](https://keepachangelog.com).
 
-## [0.7.0] - Unreleased
+## [0.7.0] - 2026-12-31
 
 ### Added
 - **Search inside files**: PDF, EPUB, Word, PowerPoint, OpenDocument, web and text
