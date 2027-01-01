@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseQuery, matchNode } from "../src/search";
+import { highlightTerms, parseQuery, matchNode } from "../src/search";
+import { highlight } from "../src/ui";
 import { detectKind, domainOf, normalizeUrl, withScheme } from "../src/urls";
 import { facetsOf, hasToken, toggleToken } from "../src/filters";
 import { computeItems, smartCounts } from "../src/views";
@@ -35,10 +36,10 @@ describe("query language", () => {
     expect(parseQuery('rust "async book" #web tag:"two words" -site:x.com is:fav')).toEqual([
       { field: "text", value: "rust", negate: false },
       { field: "text", value: "async book", negate: false },
-      { field: "tag", value: "web", negate: false },
-      { field: "tag", value: "two words", negate: false },
+      { field: "tag", value: "web", negate: false, literal: "#web" },
+      { field: "tag", value: "two words", negate: false, literal: 'tag:"two words"' },
       { field: "site", value: "x.com", negate: true },
-      { field: "is", value: "fav", negate: false },
+      { field: "is", value: "fav", negate: false, literal: "is:fav" },
     ]);
   });
 
@@ -59,6 +60,31 @@ describe("query language", () => {
     expect(m("is:untagged")).toBe(false);
     expect(m("is:favorite")).toBe(false);
     expect(m("python")).toBe(false);
+  });
+});
+
+describe("searching for a title as it is written", () => {
+  const b = makeBookmark("HY USMLE Q #1401 \u2013 Immuno", "https://video.test/1");
+  const m = (q: string, n = b) => matchNode(n, parseQuery(q), { path: [] });
+
+  it("finds signs that are also operators, and typographic ones", () => {
+    for (const q of ["HY USMLE Q #1401 \u2013 Immuno", "HY USMLE Q #1401 - Immuno", "immuno #1401", "Q #14", '"#1401 - immuno"', "usmle \u2014 immuno"]) expect([q, m(q)]).toEqual([q, true]);
+    expect(m("HY USMLE Q #1402 \u2013 Immuno")).toBe(false);
+    const c = makeBookmark("Don\u2019t panic: \u201cthe\u00a0guide\u201d note:well", "https://x.test");
+    for (const q of ["don't panic", "don\u2019t", '"the guide"', "\u201cthe guide\u201d", "panic note:well"]) expect([q, m(q, c)]).toEqual([q, true]);
+  });
+
+  it("keeps filters strict on their own", () => {
+    expect(m("#1401")).toBe(false);
+    expect(m("immuno -#1401")).toBe(true);
+    const tagged = makeBookmark("Other", "https://x.test");
+    tagged.tags = ["1401"];
+    expect(m("#1401", tagged)).toBe(true);
+    expect(m("other #1401", tagged)).toBe(true);
+  });
+
+  it("marks the words found", () => {
+    expect(highlight(b.title, highlightTerms(parseQuery("#1401 - immuno")))).toBe("HY USMLE Q <mark>#1401</mark> \u2013 <mark>Immuno</mark>");
   });
 });
 

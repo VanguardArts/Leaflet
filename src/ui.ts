@@ -2,6 +2,7 @@
 
 import { ICON_X } from "./icons";
 import { language, locale, tr } from "./i18n";
+import { fold } from "./search";
 
 export function esc(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -9,9 +10,9 @@ export function esc(value: string): string {
 
 /** Wrap occurrences of any of `terms` in <mark>. Input is plain text. */
 export function highlight(text: string, terms: string[]): string {
-  const ts = terms.filter(Boolean).map((t) => t.toLowerCase());
+  const ts = terms.filter(Boolean).map(fold);
   if (!ts.length) return esc(text);
-  const lower = text.toLowerCase();
+  const lower = fold(text);
   const marks: [number, number][] = [];
   for (const t of ts) {
     let i = 0;

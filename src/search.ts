@@ -17,6 +17,9 @@
 //   match:or               any of the words and filters is enough
 //   -word  -#tag  -site:x  negate any term
 //
+// Next to plain words, a filter also matches where it is written out: searching
+// for a title such as "Question #12 – Heart" finds it without a tag "12".
+//
 // Everything is case-insensitive. Raindrop's own operators work too, such as
 // lastUpdate:, file:true, notag:true, reminder:true and cache.status:ready.
 
@@ -29,6 +32,8 @@ export interface Term {
   field: TermField;
   value: string;
   negate: boolean;
+  /** A filter as typed, which also matches as text next to plain words. */
+  literal?: string;
 }
 
 const FIELDS = new Set(["tag", "site", "type", "is", "in", "after", "before", "created", "updated", "title", "note", "link", "excerpt", "highlight", "match"]);
@@ -44,6 +49,12 @@ const SAME: Record<string, string> = {
   "❤️": "is:favorite",
 };
 
+/** Typed and typographic dashes, quotes and spaces count as the same. Keeps the length. */
+export function fold(s: string): string {
+  return s.toLowerCase().replace(TYPOGRAPHIC, (c) => (/[\u2018\u2019]/.test(c) ? "'" : /[\u201c\u201d]/.test(c) ? '"' : /[\u00a0\u2009\u202f]/.test(c) ? " " : "-"));
+}
+const TYPOGRAPHIC = /[\u2010-\u2015\u2212\u2018\u2019\u201c\u201d\u00a0\u2009\u202f]/g;
+
 /** Tokenize respecting double quotes; `key:"a b"` stays one token. */
 export function tokenize(q: string): string[] {
   const tokens: string[] = [];
@@ -55,7 +66,8 @@ export function tokenize(q: string): string[] {
 
 export function parseQuery(q: string): Term[] {
   const terms: Term[] = [];
-  for (let tok of tokenize(q)) {
+  for (let tok of tokenize(q.replace(/[\u201c\u201d]/g, '"'))) {
+    if (fold(tok) === "-") continue; // a dash between words
     let negate = false;
     if (tok.startsWith("-") && tok.length > 1) {
       negate = true;
@@ -73,15 +85,18 @@ export function parseQuery(q: string): Term[] {
       value = tok.slice(colon + 1);
     }
     value = value.replace(/^"|"$/g, "").trim().toLowerCase();
+    if (field === "text") value = fold(value);
     if (!value) continue;
-    terms.push({ field, value, negate });
+    terms.push(field === "text" || field === "match" || negate ? { field, value, negate } : { field, value, negate, literal: fold(tok) });
   }
+  // On its own, a filter is only a filter.
+  if (!terms.some((t) => t.field === "text" && !t.negate)) for (const t of terms) delete t.literal;
   return terms;
 }
 
 /** Plain-text terms, for highlighting. */
 export function highlightTerms(terms: Term[]): string[] {
-  return terms.filter((t) => (t.field === "text" || t.field === "title") && !t.negate).map((t) => t.value);
+  return terms.flatMap((t) => (t.negate ? [] : t.field === "text" || t.field === "title" ? [t.value] : t.literal ? [t.literal] : []));
 }
 
 function parseDate(value: string): number | null {
@@ -117,9 +132,15 @@ export interface MatchContext {
   contentHits?: Map<string, Set<string>>;
 }
 
+const inText = (node: Node, v: string): boolean => {
+  const has = (s: string | undefined) => !!s && fold(s).includes(v);
+  return has(node.title) || has(node.url) || has(node.note) || has(node.excerpt) || !!node.tags?.some(has) || !!node.highlights?.some((x) => has(x.text) || has(x.note));
+};
+
 function testTerm(node: Node, term: Term, ctx: MatchContext): boolean {
   const v = term.value;
-  const has = (s: string | undefined) => !!s && s.toLowerCase().includes(v);
+  const typed = fold(v);
+  const has = (s: string | undefined) => !!s && fold(s).includes(typed);
   switch (term.field) {
     case "match":
       return true;
@@ -137,17 +158,8 @@ function testTerm(node: Node, term: Term, ctx: MatchContext): boolean {
       return inPeriod(node.addDate, v);
     case "updated":
       return inPeriod(node.lastModified ?? node.addDate, v);
-    case "text": {
-      return (
-        has(node.title) ||
-        has(node.url) ||
-        has(node.note) ||
-        has(node.excerpt) ||
-        !!node.tags?.some(has) ||
-        !!node.highlights?.some((x) => has(x.text) || has(x.note)) ||
-        !!ctx.contentHits?.get(v)?.has(node.id)
-      );
-    }
+    case "text":
+      return inText(node, v) || !!ctx.contentHits?.get(v)?.has(node.id);
     case "tag":
       return (node.tags ?? []).some((t) => t === v || t.startsWith(v + "/"));
     case "site": {
@@ -211,7 +223,7 @@ export function matchNode(node: Node, terms: Term[], ctx: MatchContext): boolean
   let found = false;
   for (const term of terms) {
     if (term.field === "match") continue;
-    const hit = testTerm(node, term, ctx);
+    const hit = testTerm(node, term, ctx) || (!!term.literal && inText(node, term.literal));
     if (any && !term.negate) {
       wanted = true;
       found ||= hit;

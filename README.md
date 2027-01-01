@@ -166,7 +166,7 @@ your platform. This **permanently removes your library and its backups**. A
   you filed similar links.
 - **Notes & favorites**: attach a note to any link and star the important ones.
 - **Collection tools**: merge one collection into another, delete empty ones, and
-  sort them all by name (0.9.0).
+  sort them all by name (0.9.1).
 - **Smart views**: All bookmarks, Unsorted, Favorites, Recently added,
   Highlights, Reminders, Untagged, Duplicates, Broken links, and Trash.
 - **Files**: keep PDFs, images, e-books and other files next to your links.
@@ -180,7 +180,7 @@ your platform. This **permanently removes your library and its backups**. A
 **See**
 - **Four layouts**: List, Cards (with cover images), Headlines (dense) and
   Moodboard (masonry), with seven sort orders and an optional "include nested
-  collections" mode. Since 0.9.0, each collection remembers its own.
+  collections" mode. Since 0.9.1, each collection remembers its own.
 - **Rich previews**: the desktop app fetches each page's title, description,
   preview image and favicon directly from the site, with no third-party
   services. You can turn this off for a fully offline UI.
@@ -196,7 +196,7 @@ your platform. This **permanently removes your library and its backups**. A
   one file that contains no scripts and needs no network.
 - **Reader** with **highlights** in five colors and notes. Highlights made in the
   browser show up here, and the other way round.
-- **PDF and EPUB reader** (0.9.0) with highlights and notes. A PDF or EPUB
+- **PDF and EPUB reader** (0.9.1) with highlights and notes. A PDF or EPUB
   behind a link can be saved and read the same way.
 - **Reminders** for links you want to come back to. On a
   computer they appear while Leaflet is running, and missed ones at the next
@@ -208,9 +208,9 @@ your platform. This **permanently removes your library and its backups**. A
   `after:` / `before:` dates, `"exact phrases"` and `-negation`. Search covers
   titles, URLs, notes, descriptions, tags, highlights and the text of saved
   copies. From 0.7.0 it also looks inside PDF, EPUB, Word, PowerPoint,
-  OpenDocument and text files. 0.9.0 adds the transcripts of videos
+  OpenDocument and text files. 0.9.1 adds the transcripts of videos
   saved with the extension.
-- **Filter menu and more operators** (0.9.0): filter by type, tag and date
+- **Filter menu and more operators** (0.9.1): filter by type, tag and date
   with counts, `match:or` for any of the words, `title:`, `note:`, `link:`,
   `excerpt:`, `highlight:`, `created:2024-05` and `updated:>2024`. Raindrop's own
   operators work too.
@@ -227,9 +227,9 @@ your platform. This **permanently removes your library and its backups**. A
   after a configurable number of days.
 - **Undo / redo** for every change (100 steps), **automatic saving** to the
   app-data folder, and **daily rotating backups** (last 14 days, restorable from
-  Settings). Since 0.9.0 they can also be copied to a second folder.
+  Settings). Since 0.9.1 they can also be copied to a second folder.
 
-**In your language** (0.9.0)
+**In your language** (0.9.1)
 - English, German, Spanish and French. Leaflet follows your system, and you can
   choose in Settings. [Add yours](CONTRIBUTING.md#translations).
 
@@ -251,7 +251,7 @@ your platform. This **permanently removes your library and its backups**. A
   **Pocket** and **Pinboard** exports (HTML or JSON), **CSV**, Leaflet JSON
   backups, or any text containing URLs. Tags, notes, covers and favorites come
   along. Imports land in a new collection, so nothing is overwritten.
-- **More sources** (0.9.0): Instapaper, Readwise Reader, Diigo, Toby,
+- **More sources** (0.9.1): Instapaper, Readwise Reader, Diigo, Toby,
   Omnivore, Evernote web clips, and Firefox and Chromium bookmark files.
 - **Export** the whole library or a single collection to Netscape HTML, lossless
   Leaflet JSON, Raindrop-compatible CSV, or Markdown.

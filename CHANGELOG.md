@@ -6,7 +6,11 @@ All notable changes to Leaflet are documented here. This project follows
 
 ## [Unreleased]
 
-## [0.9.0] - 2027-01-01
+## [0.9.1] - 2027-01-01
+
+0.9.0 was not published, because its Windows installer could not be built. For
+Firefox, this release comes with the extension of 0.8.0, which works with it. The
+extension changes below reach Firefox when Mozilla has reviewed the new version.
 
 ### Added
 - **Read and highlight PDF and EPUB files** inside Leaflet, with notes and five
@@ -40,6 +44,9 @@ All notable changes to Leaflet are documented here. This project follows
 - Remove a tag from several bookmarks at once from their menu.
 
 ### Fixed
+- Searching for a title that contains `#`, such as "Question #12 – Heart", now finds
+  it. `#12` used to mean only the tag "12".
+- Typed dashes, quotes and apostrophes also find the typographic ones (– “ ” ’).
 - Counts of one no longer read "1 collections".
 
 ### Changed

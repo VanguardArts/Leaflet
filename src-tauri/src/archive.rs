@@ -62,7 +62,7 @@ fn page_names(ids: &[String]) -> impl Iterator<Item = String> + '_ {
 
 fn text_of(page: &str) -> Option<String> {
     let v: Value = serde_json::from_str(page).ok()?;
-    Some(v.get("text")?.as_str()?.to_lowercase())
+    Some(fold(v.get("text")?.as_str()?))
 }
 
 #[tauri::command]
@@ -148,6 +148,20 @@ pub async fn prune_assets(
     Ok(freed)
 }
 
+/// Typed and typographic characters count as the same; see `fold` in search.ts.
+fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
+            '\u{2018}' | '\u{2019}' => '\'',
+            '\u{201c}' | '\u{201d}' => '"',
+            '\u{a0}' | '\u{2009}' | '\u{202f}' => ' ',
+            c => c,
+        })
+        .collect()
+}
+
 /// For each term, the ids of the pages whose text contains it.
 #[tauri::command]
 pub async fn search_pages(
@@ -161,7 +175,7 @@ pub async fn search_pages(
     Ok(terms
         .iter()
         .map(|t| {
-            let t = t.to_lowercase();
+            let t = fold(t);
             pages
                 .iter()
                 .filter(|(_, text)| text.contains(&t))
@@ -563,6 +577,14 @@ pub async fn sync_assets(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typographic_characters_match_typed_ones() {
+        assert_eq!(
+            fold("Don\u{2019}t \u{2013} \u{201c}A\u{a0}B\u{201d}"),
+            "don't - \"a b\""
+        );
+    }
 
     #[test]
     fn names_cannot_leave_the_folder() {
