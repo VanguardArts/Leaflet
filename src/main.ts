@@ -11,6 +11,7 @@
 // State and mutations live in store.ts; formats in parser.ts/formats.ts;
 // native calls in backend.ts; dialogs in dialogs.ts; actions in actions.ts.
 
+import { COLOR_NAMES } from "./highlight-bar";
 import type { Node } from "./model";
 import { allBookmarks, countNodes, findById, HIGHLIGHT_COLORS, isFolder, parseTags, pathTo, tagCounts, tagTotals, tagTree } from "./model";
 import {
@@ -129,6 +130,7 @@ import { markOnboardingSeen, shouldShowOnboarding, showTutorial, type TutorialHo
 import defaultBookmarksHtml from "./assets/default-bookmarks.html?raw";
 import { parseNetscape } from "./parser";
 import "./styles.css";
+import { locale, tr, trn } from "./i18n";
 
 const DOUBLE_CLICK_MS = 300;
 const DRAG_THRESHOLD = 5;
@@ -145,13 +147,13 @@ const THEME_KEY = "leaflet.theme";
 const ACCENT_KEY = "leaflet.accent";
 
 const ACCENTS = [
-  { id: "leaf", label: "Leaf", color: "#7ed957" },
-  { id: "ocean", label: "Ocean", color: "#5aa8ff" },
-  { id: "berry", label: "Berry", color: "#b78cff" },
-  { id: "ember", label: "Ember", color: "#ffa04d" },
-  { id: "rose", label: "Rose", color: "#ff6f91" },
-  { id: "cyan", label: "Cyan", color: "#4dd6cf" },
-  { id: "slate", label: "Slate", color: "#9aa5b1" },
+  { id: "leaf", label: tr("Leaf"), color: "#7ed957" },
+  { id: "ocean", label: tr("Ocean"), color: "#5aa8ff" },
+  { id: "berry", label: tr("Berry"), color: "#b78cff" },
+  { id: "ember", label: tr("Ember"), color: "#ffa04d" },
+  { id: "rose", label: tr("Rose"), color: "#ff6f91" },
+  { id: "cyan", label: tr("Cyan"), color: "#4dd6cf" },
+  { id: "slate", label: tr("Slate"), color: "#9aa5b1" },
 ];
 
 const FOLDER_COLORS = ["", "#7ed957", "#5aa8ff", "#b78cff", "#ffa04d", "#ff6f91", "#4dd6cf", "#f5d547", "#9aa5b1"];
@@ -239,50 +241,50 @@ function sameView(a: View, b: View): boolean {
 function buildShell(): void {
   $("#app").innerHTML = `
     <header class="toolbar">
-      <button id="btn-menu" class="btn icon-btn phone-only" type="button" aria-label="Collections">${I.ICON_MENU}</button>
+      <button id="btn-menu" class="btn icon-btn phone-only" type="button" aria-label="${tr("Collections")}">${I.ICON_MENU}</button>
       <div class="brand">
         <span class="brand-icon">${I.ICON_LEAF}</span>
         <span class="brand-name">Leaflet</span>
       </div>
       <div class="search">
         <span class="search-icon">${I.ICON_SEARCH}</span>
-        <input id="search" type="text" placeholder="Search…  (#tag, site:, type:, is:favorite)" autocomplete="off" spellcheck="false" />
-        <button id="btn-search-help" class="search-help" type="button" title="Search syntax">?</button>
-        <button id="btn-search-clear" class="search-clear" type="button" title="Clear search" hidden>${I.ICON_X}</button>
+        <input id="search" type="text" placeholder="${tr("Search…  (#tag, site:, type:, is:favorite)")}" autocomplete="off" spellcheck="false" />
+        <button id="btn-search-help" class="search-help" type="button" title="${tr("Search syntax")}">?</button>
+        <button id="btn-search-clear" class="search-clear" type="button" title="${tr("Clear search")}" hidden>${I.ICON_X}</button>
       </div>
       <div class="toolbar-actions">
-        <button id="btn-update" class="btn primary" hidden>${I.ICON_REFRESH}<span>Update</span></button>
-        <button id="btn-add" class="btn primary" title="Add bookmark (Ctrl+N)">${I.ICON_PLUS}<span>Add</span></button>
-        <button id="btn-more" class="btn icon-btn phone-only" type="button" aria-label="More">${I.ICON_MORE}</button>
+        <button id="btn-update" class="btn primary" hidden>${I.ICON_REFRESH}<span>${tr("Update")}</span></button>
+        <button id="btn-add" class="btn primary" title="${tr("Add bookmark (Ctrl+N)")}">${I.ICON_PLUS}<span>${tr("Add")}</span></button>
+        <button id="btn-more" class="btn icon-btn phone-only" type="button" aria-label="${tr("More")}">${I.ICON_MORE}</button>
         <span class="sep"></span>
-        <button id="btn-undo" class="btn icon-btn" title="Undo (Ctrl+Z)">${I.ICON_UNDO}</button>
-        <button id="btn-redo" class="btn icon-btn" title="Redo (Ctrl+Shift+Z)">${I.ICON_REDO}</button>
+        <button id="btn-undo" class="btn icon-btn" title="${tr("Undo (Ctrl+Z)")}">${I.ICON_UNDO}</button>
+        <button id="btn-redo" class="btn icon-btn" title="${tr("Redo (Ctrl+Shift+Z)")}">${I.ICON_REDO}</button>
         <span class="sep"></span>
-        <button id="btn-import" class="btn icon-btn" title="Import (Ctrl+I)">${I.ICON_IMPORT}</button>
-        <button id="btn-export" class="btn icon-btn" title="Export (Ctrl+E)">${I.ICON_EXPORT}</button>
-        <button id="btn-tools" class="btn icon-btn" title="Tools">${I.ICON_TOOLS}</button>
-        <button id="btn-palette" class="btn icon-btn" title="Command palette (Ctrl+K)">${I.ICON_COMMAND}</button>
+        <button id="btn-import" class="btn icon-btn" title="${tr("Import (Ctrl+I)")}">${I.ICON_IMPORT}</button>
+        <button id="btn-export" class="btn icon-btn" title="${tr("Export (Ctrl+E)")}">${I.ICON_EXPORT}</button>
+        <button id="btn-tools" class="btn icon-btn" title="${tr("Tools")}">${I.ICON_TOOLS}</button>
+        <button id="btn-palette" class="btn icon-btn" title="${tr("Command palette (Ctrl+K)")}">${I.ICON_COMMAND}</button>
         <span class="sep"></span>
-        <button id="btn-theme" class="btn icon-btn" title="Toggle light/dark"></button>
-        <button id="btn-settings" class="btn icon-btn" title="Settings (Ctrl+,)">${I.ICON_SETTINGS}</button>
-        <button id="btn-help" class="btn icon-btn" title="Help">${I.ICON_HELP}</button>
+        <button id="btn-theme" class="btn icon-btn" title="${tr("Toggle light/dark")}"></button>
+        <button id="btn-settings" class="btn icon-btn" title="${tr("Settings (Ctrl+,)")}">${I.ICON_SETTINGS}</button>
+        <button id="btn-help" class="btn icon-btn" title="${tr("Help")}">${I.ICON_HELP}</button>
       </div>
     </header>
 
     <main class="content">
       <div class="scrim" id="scrim"></div>
-      <nav class="sidebar" id="sidebar" aria-label="Collections"></nav>
-      <div class="resizer" data-panel="sidebar" role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabindex="0" title="Drag to resize, double-click to reset"></div>
+      <nav class="sidebar" id="sidebar" aria-label="${tr("Collections")}"></nav>
+      <div class="resizer" data-panel="sidebar" role="separator" aria-orientation="vertical" aria-label="${tr("Sidebar width")}" tabindex="0" title="${tr("Drag to resize, double-click to reset")}"></div>
       <section class="main-pane">
         <div class="main-header" id="main-header"></div>
         <div class="bulk-bar" id="bulk-bar" hidden></div>
         <div class="items" id="items" tabindex="0" role="listbox" aria-multiselectable="true"></div>
       </section>
-      <div class="resizer" data-panel="inspector" role="separator" aria-orientation="vertical" aria-label="Details panel width" tabindex="0" title="Drag to resize, double-click to reset"></div>
+      <div class="resizer" data-panel="inspector" role="separator" aria-orientation="vertical" aria-label="${tr("Details panel width")}" tabindex="0" title="${tr("Drag to resize, double-click to reset")}"></div>
       <aside class="inspector-pane" id="inspector-pane">
         <div class="sheet-bar phone-only">
-          <button id="btn-close-details" class="btn icon-btn" type="button" aria-label="Back">${I.ICON_BACK}</button>
-          <strong>Details</strong>
+          <button id="btn-close-details" class="btn icon-btn" type="button" aria-label="${tr("Back")}">${I.ICON_BACK}</button>
+          <strong>${tr("Details")}</strong>
         </div>
         <div id="inspector" class="inspector"></div>
       </aside>
@@ -346,8 +348,8 @@ function render(): void {
   $('[data-panel="inspector"]').hidden = !inspectorShown();
   $<HTMLButtonElement>("#btn-undo").disabled = !canUndo();
   $<HTMLButtonElement>("#btn-redo").disabled = !canRedo();
-  $("#btn-undo").title = canUndo() ? `Undo ${undoLabel()} (Ctrl+Z)` : "Nothing to undo";
-  $("#btn-redo").title = canRedo() ? `Redo ${redoLabel()} (Ctrl+Shift+Z)` : "Nothing to redo";
+  $("#btn-undo").title = canUndo() ? tr("Undo {0} (Ctrl+Z)", undoLabel()) : tr("Nothing to undo");
+  $("#btn-redo").title = canRedo() ? tr("Redo {0} (Ctrl+Shift+Z)", redoLabel()) : tr("Nothing to redo");
 }
 
 // ---------------------------------------------------------------------------
@@ -388,7 +390,7 @@ function renderSidebar(): void {
         { class: active ? "active" : undefined, "data-view": s.kind, role: "button", tabindex: 0 },
         h("span.side-icon", { html: SMART_ICONS[s.kind] }),
         h("span.side-label", { textContent: s.label }),
-        counts[s.kind] ? h("span.count", { textContent: counts[s.kind].toLocaleString() }) : null,
+        counts[s.kind] ? h("span.count", { textContent: counts[s.kind].toLocaleString(locale()) }) : null,
       ),
     );
   }
@@ -407,20 +409,20 @@ function renderSidebar(): void {
         ),
       );
     }
-    frag.append(h("div.side-heading", {}, h("span", { textContent: "Saved searches" })), saved);
+    frag.append(h("div.side-heading", {}, h("span", { textContent: tr("Saved searches") })), saved);
   }
 
   // Collections
   const head = h(
     "div.side-heading",
     {},
-    h("span", { textContent: "Collections" }),
-    h("button.icon-only.small", { type: "button", id: "btn-new-collection", title: "New collection (Ctrl+Shift+N)", html: I.ICON_PLUS }),
+    h("span", { textContent: tr("Collections") }),
+    h("button.icon-only.small", { type: "button", id: "btn-new-collection", title: tr("New collection (Ctrl+Shift+N)"), html: I.ICON_PLUS }),
   );
   const tree = h("div.tree", { id: "tree", role: "tree" });
   const folders = state.lib.forest.filter(isFolder);
   if (!folders.length) {
-    tree.append(h("div.side-empty.muted", { textContent: "No collections yet." }));
+    tree.append(h("div.side-empty.muted", { textContent: tr("No collections yet.") }));
   }
   for (const f of folders) tree.append(buildFolderRow(f, 0));
   frag.append(head, tree);
@@ -430,8 +432,8 @@ function renderSidebar(): void {
   if (tags.size) {
     const tagHead = h(
       "div.side-heading.clickable",
-      { id: "tags-heading", role: "button", tabindex: 0, title: tagsCollapsed ? "Show tags" : "Hide tags" },
-      h("span", { html: `<span class="twisty ${tagsCollapsed ? "" : "open"}">${I.ICON_CHEVRON}</span> Tags` }),
+      { id: "tags-heading", role: "button", tabindex: 0, title: tagsCollapsed ? tr("Show tags") : tr("Hide tags") },
+      h("span", { html: `<span class="twisty ${tagsCollapsed ? "" : "open"}">${I.ICON_CHEVRON}</span> ${tr("Tags")}` }),
       h("span.count", { textContent: String(tags.size) }),
     );
     frag.append(tagHead);
@@ -445,7 +447,7 @@ function renderSidebar(): void {
             "div.side-item.tag-item",
             { class: active ? "active" : undefined, "data-tag": tag, role: "button", tabindex: 0, title: `#${tag}`, style: depth ? `padding-left:calc(${depth} * var(--indent) + 8px)` : "" },
             parent
-              ? h("span.side-icon.tag-twisty", { title: open ? "Hide sub-tags" : "Show sub-tags", html: `<span class="twisty ${open ? "open" : ""}">${I.ICON_CHEVRON}</span>` })
+              ? h("span.side-icon.tag-twisty", { title: open ? tr("Hide sub-tags") : tr("Show sub-tags"), html: `<span class="twisty ${open ? "open" : ""}">${I.ICON_CHEVRON}</span>` })
               : h("span.side-icon.hash", { textContent: "#" }),
             h("span.side-label", { textContent: tag.split("/").pop()! }),
             h("span.count", { textContent: String(n) }),
@@ -476,13 +478,13 @@ function renameInPlace(id: string): void {
   const title = treeRows().find((r) => r.dataset.id === id)?.querySelector<HTMLElement>(".title");
   if (!node || renaming) return;
   if (!title || phoneLayout()) return void renameCollection(id);
-  const input = h("input.rename", { type: "text", value: node.title, spellcheck: false, "aria-label": "Collection name" });
+  const input = h("input.rename", { type: "text", value: node.title, spellcheck: false, "aria-label": tr("Collection name") });
   const done = (save: boolean) => {
     if (!renaming) return;
     renaming = false;
     sidebarKey = "";
     const name = input.value.trim();
-    if (save && name && name !== node.title) updateNode(id, { title: name }, "Rename collection");
+    if (save && name && name !== node.title) updateNode(id, { title: name }, tr("Rename collection"));
     else notify();
   };
   for (const type of ["click", "mousedown", "contextmenu"]) input.addEventListener(type, (e) => e.stopPropagation());
@@ -567,10 +569,10 @@ function buildFolderRow(node: Node, depth: number): HTMLElement {
 // ---------------------------------------------------------------------------
 
 const LAYOUTS: { id: Layout; label: string; icon: string }[] = [
-  { id: "list", label: "List", icon: I.ICON_LIST },
-  { id: "cards", label: "Cards", icon: I.ICON_CARDS },
-  { id: "headlines", label: "Headlines", icon: I.ICON_HEADLINES },
-  { id: "moodboard", label: "Moodboard", icon: I.ICON_MOODBOARD },
+  { id: "list", label: tr("List"), icon: I.ICON_LIST },
+  { id: "cards", label: tr("Cards"), icon: I.ICON_CARDS },
+  { id: "headlines", label: tr("Headlines"), icon: I.ICON_HEADLINES },
+  { id: "moodboard", label: tr("Moodboard"), icon: I.ICON_MOODBOARD },
 ];
 
 function renderHeader(): void {
@@ -586,27 +588,29 @@ function renderHeader(): void {
   const node = v.kind === "collection" ? findById(state.lib.forest, v.id)?.node : null;
   const title = h("h1.view-title", {}, h("span", { textContent: viewTitle(state.lib, v) }));
   if (node) {
-    title.append(h("button.icon-only.small", { type: "button", title: "Collection options", html: "⋯", onclick: (e: MouseEvent) => showFolderMenu(node.id, e.currentTarget as HTMLElement) }));
+    title.append(h("button.icon-only.small", { type: "button", title: tr("Collection options"), html: "⋯", onclick: (e: MouseEvent) => showFolderMenu(node.id, e.currentTarget as HTMLElement) }));
   }
   const count = h("span.view-count.muted", {
-    textContent: `${items.length.toLocaleString()} ${v.kind === "trash" ? "item" : "bookmark"}${items.length === 1 ? "" : "s"}${state.query ? " found" : ""}`,
+    textContent: v.kind === "trash"
+      ? state.query ? trn(items.length, "{0} item found", "{0} items found") : trn(items.length, "{0} item", "{0} items")
+      : state.query ? trn(items.length, "{0} bookmark found", "{0} bookmarks found") : trn(items.length, "{0} bookmark", "{0} bookmarks"),
   });
 
   const controls = h("div.view-controls");
   if (state.query && v.kind !== "all") {
-    controls.append(h("button.chip", { type: "button", textContent: "Search everywhere", onclick: () => setView({ kind: "all" }) }));
+    controls.append(h("button.chip", { type: "button", textContent: tr("Search everywhere"), onclick: () => setView({ kind: "all" }) }));
   }
   if (state.query.trim() && v.kind !== "trash") {
-    controls.append(h("button.chip", { type: "button", textContent: "Save search", title: "Keep this search in the sidebar", onclick: () => void saveCurrentSearch() }));
+    controls.append(h("button.chip", { type: "button", textContent: tr("Save search"), title: tr("Keep this search in the sidebar"), onclick: () => void saveCurrentSearch() }));
   }
   if (v.kind === "trash") {
     controls.append(
       h("button.btn.danger.small", {
         type: "button",
-        textContent: "Empty trash",
+        textContent: tr("Empty trash"),
         disabled: !state.lib.trash.length,
         onclick: async () => {
-          if (await confirmDialog("Empty trash", `Permanently delete ${state.lib.trash.length} item(s)? You can still undo right after.`, { confirm: "Empty trash", danger: true })) emptyTrash();
+          if (await confirmDialog(tr("Empty trash"), trn(state.lib.trash.length, "Permanently delete {0} item? You can still undo right after.", "Permanently delete {0} items? You can still undo right after."), { confirm: tr("Empty trash"), danger: true })) emptyTrash();
         },
       }),
     );
@@ -615,18 +619,18 @@ function renderHeader(): void {
     controls.append(
       h("button.btn.primary.small", {
         type: "button",
-        textContent: "Merge all duplicates",
-        title: "Keep the oldest copy of each link, merge tags & notes into it, move the rest to trash",
+        textContent: tr("Merge all duplicates"),
+        title: tr("Keep the oldest copy of each link, merge tags & notes into it, move the rest to trash"),
         onclick: () => {
           const n = mergeDuplicates();
-          toast(n ? `Merged — ${n} duplicate${n === 1 ? "" : "s"} moved to trash` : "No duplicates", n ? { label: "Undo", run: () => undo() } : undefined);
+          toast(n ? trn(n, "Merged — {0} duplicate moved to trash", "Merged — {0} duplicates moved to trash") : tr("No duplicates"), n ? { label: tr("Undo"), run: () => undo() } : undefined);
         },
       }),
     );
   }
   if (v.kind === "broken" && items.length) {
     controls.append(
-      h("button.btn.secondary.small", { type: "button", textContent: "Re-check", onclick: () => void checkLinksFor(items.map((i) => i.node.id)) }),
+      h("button.btn.secondary.small", { type: "button", textContent: tr("Re-check"), onclick: () => void checkLinksFor(items.map((i) => i.node.id)) }),
     );
   }
   if (v.kind === "collection") {
@@ -636,7 +640,7 @@ function renderHeader(): void {
         {
           type: "button",
           class: state.includeNested ? "on" : undefined,
-          title: "Show bookmarks from nested collections",
+          title: tr("Show bookmarks from nested collections"),
           onclick: () => {
             state.includeNested = !state.includeNested;
             saveUiPrefs();
@@ -647,7 +651,7 @@ function renderHeader(): void {
       ),
     );
   }
-  const sortBtn = h("button.btn.icon-btn.sort-btn", { type: "button", title: "Sort" }, h("span", { html: I.ICON_SORT }), h("span", { textContent: SORT_LABELS[state.sort] }));
+  const sortBtn = h("button.btn.icon-btn.sort-btn", { type: "button", title: tr("Sort") }, h("span", { html: I.ICON_SORT }), h("span", { textContent: SORT_LABELS[state.sort] }));
   sortBtn.addEventListener("click", () =>
     showMenuAt(
       sortBtn,
@@ -658,7 +662,7 @@ function renderHeader(): void {
       })),
     ),
   );
-  const seg = h("div.segmented", { role: "group", "aria-label": "Layout" });
+  const seg = h("div.segmented", { role: "group", "aria-label": tr("Layout") });
   LAYOUTS.forEach((l, i) =>
     seg.append(
       h("button", {
@@ -672,7 +676,7 @@ function renderHeader(): void {
   );
   const inspectorToggle = h("button.btn.icon-btn.toggle", {
     type: "button",
-    title: state.inspectorOpen ? "Hide details panel" : "Show details panel",
+    title: state.inspectorOpen ? tr("Hide details panel") : tr("Show details panel"),
     class: state.inspectorOpen ? "on" : undefined,
     html: I.ICON_NOTE,
     onclick: () => {
@@ -687,7 +691,7 @@ function renderHeader(): void {
         "button.btn.icon-btn.toggle.filter-btn",
         {
           type: "button",
-          title: "Filter by type, tag, date and more",
+          title: tr("Filter by type, tag, date and more"),
           class: state.terms.length ? "on" : undefined,
           onclick: (e: MouseEvent) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -747,14 +751,14 @@ function showFilters(anchor: { x: number; y: number }): void {
     list.length ? [{ heading }, ...list.map((f) => ({ label: f.label, count: f.count, checked: f.active, run: () => choose(toggleToken(state.query, f.token)) }))] : [];
   const any = hasToken(state.query, MATCH_ANY);
   const entries: MenuEntry[] = [
-    ...(state.query.trim() ? [{ label: "Clear search and filters", icon: I.ICON_X, run: () => applyQuery("") }] : []),
-    ...(state.terms.length > 1 || any ? [{ label: "Match any of them", checked: any, run: () => choose(toggleToken(state.query, MATCH_ANY)) }] : []),
-    ...section("Type", facets.types),
-    ...section("Bookmarks", facets.attributes),
-    ...section("Tags", facets.tags),
-    ...section("Added", facets.dates),
+    ...(state.query.trim() ? [{ label: tr("Clear search and filters"), icon: I.ICON_X, run: () => applyQuery("") }] : []),
+    ...(state.terms.length > 1 || any ? [{ label: tr("Match any of them"), checked: any, run: () => choose(toggleToken(state.query, MATCH_ANY)) }] : []),
+    ...section(tr("Type"), facets.types),
+    ...section(tr("Bookmarks"), facets.attributes),
+    ...section(tr("Tags"), facets.tags),
+    ...section(tr("Added"), facets.dates),
   ];
-  showMenu(entries.length ? entries : [{ heading: "Nothing to filter here" }], anchor.x, anchor.y);
+  showMenu(entries.length ? entries : [{ heading: tr("Nothing to filter here") }], anchor.x, anchor.y);
 }
 
 function selectedIds(): string[] {
@@ -772,44 +776,44 @@ function renderBulkBar(): void {
   const btn = (label: string, icon: string, run: () => void, cls = "") =>
     h("button.btn.small", { type: "button", class: cls || "secondary", onclick: run }, h("span", { html: icon }), h("span", { textContent: label }));
   bar.replaceChildren(
-    h("span.bulk-count", { textContent: `${n} selected` }),
+    h("span.bulk-count", { textContent: tr("{0} selected", n) }),
     ...(inTrash
-      ? [btn("Restore", I.ICON_RESTORE, () => restoreFromTrash(ids)), btn("Delete forever", I.ICON_TRASH, () => void deleteForeverConfirm(ids), "danger")]
+      ? [btn(tr("Restore"), I.ICON_RESTORE, () => restoreFromTrash(ids)), btn(tr("Delete forever"), I.ICON_TRASH, () => void deleteForeverConfirm(ids), "danger")]
       : [
-          btn("Open", I.ICON_OPEN, () => void openBookmarks(ids)),
-          btn("Move", I.ICON_MOVE, () => moveDialog(ids.length, (f) => moveWithToast(ids, f))),
-          btn("Tag", I.ICON_TAG, () => void tagDialog(ids)),
-          btn("Favorite", I.ICON_STAR, () => setFavorite(ids, !ids.every((id) => getNode(id)?.favorite))),
-          btn("Copy links", I.ICON_COPY, () => copyLinks(ids)),
-          btn("Export", I.ICON_EXPORT, () => exportDialog(null, undefined, ids)),
-          btn("Remind", I.ICON_BELL, () => reminderDialog(ids)),
-          btn("Save copies", I.ICON_READER, () => void archiveMany(ids)),
-          btn("Refresh", I.ICON_REFRESH, () => void refreshMetadata(ids)),
-          btn("Check", I.ICON_BROKEN, () => void checkLinksFor(ids)),
-          btn("Delete", I.ICON_TRASH, () => trashWithUndo(ids), "danger"),
+          btn(tr("Open"), I.ICON_OPEN, () => void openBookmarks(ids)),
+          btn(tr("Move"), I.ICON_MOVE, () => moveDialog(ids.length, (f) => moveWithToast(ids, f))),
+          btn(tr("Tag"), I.ICON_TAG, () => void tagDialog(ids)),
+          btn(tr("Favorite"), I.ICON_STAR, () => setFavorite(ids, !ids.every((id) => getNode(id)?.favorite))),
+          btn(tr("Copy links"), I.ICON_COPY, () => copyLinks(ids)),
+          btn(tr("Export"), I.ICON_EXPORT, () => exportDialog(null, undefined, ids)),
+          btn(tr("Remind"), I.ICON_BELL, () => reminderDialog(ids)),
+          btn(tr("Save copies"), I.ICON_READER, () => void archiveMany(ids)),
+          btn(tr("Refresh"), I.ICON_REFRESH, () => void refreshMetadata(ids)),
+          btn(tr("Check"), I.ICON_BROKEN, () => void checkLinksFor(ids)),
+          btn(tr("Delete"), I.ICON_TRASH, () => trashWithUndo(ids), "danger"),
         ]),
     h("span.spacer"),
-    h("button.btn.small.secondary", { type: "button", textContent: "Select all", onclick: () => selectAll() }),
-    h("button.btn.small.secondary", { type: "button", textContent: "Clear", onclick: () => clearSelection() }),
+    h("button.btn.small.secondary", { type: "button", textContent: tr("Select all"), onclick: () => selectAll() }),
+    h("button.btn.small.secondary", { type: "button", textContent: tr("Clear"), onclick: () => clearSelection() }),
   );
 }
 
 async function deleteForeverConfirm(ids: string[]): Promise<void> {
-  if (await confirmDialog("Delete permanently", `Permanently delete ${ids.length} item(s)?`, { confirm: "Delete", danger: true })) deleteForever(ids);
+  if (await confirmDialog(tr("Delete permanently"), trn(ids.length, "Permanently delete {0} item?", "Permanently delete {0} items?"), { confirm: tr("Delete"), danger: true })) deleteForever(ids);
 }
 
 function moveWithToast(ids: string[], folderId: string | null): void {
   const n = moveInto(ids, folderId);
   if (n) {
-    const where = folderId ? getNode(folderId)?.title : "Unsorted";
-    toast(`Moved ${n} item${n === 1 ? "" : "s"} to ${where}`, { label: "Undo", run: () => undo() });
+    const where = folderId ? getNode(folderId)?.title : tr("Unsorted");
+    toast(trn(n, "Moved {0} item to {1}", "Moved {0} items to {1}", where), { label: tr("Undo"), run: () => undo() });
   }
 }
 
 async function tagDialog(ids: string[]): Promise<void> {
-  const value = await promptDialog(`Tag ${ids.length} bookmark${ids.length === 1 ? "" : "s"}`, "Tags to add (comma-separated)", "", {
-    confirm: "Add tags",
-    placeholder: "reading, research",
+  const value = await promptDialog(trn(ids.length, "Tag {0} bookmark", "Tag {0} bookmarks"), tr("Tags to add (comma-separated)"), "", {
+    confirm: tr("Add tags"),
+    placeholder: tr("reading, research"),
     suggestions: [...tagsNow().keys()],
   });
   if (!value) return;
@@ -823,7 +827,7 @@ function untagMenu(ids: string[], x: number, y: number): void {
   for (const id of ids) for (const t of getNode(id)?.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
   showMenu(
     [
-      { heading: "Remove a tag" },
+      { heading: tr("Remove a tag") },
       ...[...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => ({ label: `#${t}`, icon: I.ICON_TAG, count: ids.length > 1 ? n : 0, run: () => removeTagFrom(ids, t) })),
     ],
     x,
@@ -942,7 +946,7 @@ function appendCards(box: HTMLElement, from: number, to: number): void {
   box.append(...items.slice(from, to).map((it) => itemEl(it, searchTerms, showPaths)));
   renderedCount = to;
   if (to >= items.length) return;
-  const more = h("div.load-more", { textContent: `Showing ${to.toLocaleString()} of ${items.length.toLocaleString()} — scroll for more` });
+  const more = h("div.load-more", { textContent: tr("Showing {0} of {1} — scroll for more", to.toLocaleString(locale()), items.length.toLocaleString(locale())) });
   box.append(more);
   chunkObserver = new IntersectionObserver(
     (entries) => {
@@ -1000,17 +1004,17 @@ function itemEl(item: Item, terms: string[], showPath: boolean): HTMLElement {
   const title = highlight(n.title, terms);
   const tags = (n.tags ?? []).map((t) => `<span class="tag" data-tag="${esc(t)}">#${highlight(t, terms)}</span>`).join("");
   const where = item.trash
-    ? `Deleted ${relativeTime(item.trash.deletedAt)}`
+    ? tr("Deleted {0}", relativeTime(item.trash.deletedAt))
     : showPath && item.path.length
       ? item.path.map((p) => p.title).join(" / ")
       : "";
-  const extras = `${n.highlights?.length ? `<span class="badge" title="Highlights">${I.ICON_HIGHLIGHT}${n.highlights.length}</span>` : ""}${
-    n.remindAt ? `<span class="badge${n.remindAt * 1000 <= Date.now() ? " due" : ""}" title="Reminder: ${esc(formatDateTime(n.remindAt))}">${I.ICON_BELL}</span>` : ""
-  }${n.archivedAt ? `<span class="badge" title="A copy of this page is saved">${I.ICON_READER}</span>` : ""}`;
-  const star = n.favorite ? `<span class="fav" title="Favorite">${I.ICON_STAR_FILLED}</span>` : "";
-  const broken = n.broken ? `<span class="badge danger" title="This link looked dead at the last check">broken</span>` : "";
+  const extras = `${n.highlights?.length ? `<span class="badge" title="${tr("Highlights")}">${I.ICON_HIGHLIGHT}${n.highlights.length}</span>` : ""}${
+    n.remindAt ? `<span class="badge${n.remindAt * 1000 <= Date.now() ? " due" : ""}" title="${tr("Reminder: {0}", esc(formatDateTime(n.remindAt)))}">${I.ICON_BELL}</span>` : ""
+  }${n.archivedAt ? `<span class="badge" title="${tr("A copy of this page is saved")}">${I.ICON_READER}</span>` : ""}`;
+  const star = n.favorite ? `<span class="fav" title="${tr("Favorite")}">${I.ICON_STAR_FILLED}</span>` : "";
+  const broken = n.broken ? `<span class="badge danger" title="${tr("This link looked dead at the last check")}">${tr("broken")}</span>` : "";
   const marks = broken + extras;
-  const check = `<span class="check" title="Select">${I.ICON_CHECK}</span><button class="item-more phone-only" type="button" aria-label="Options">${I.ICON_MORE}</button>`;
+  const check = `<span class="check" title="${tr("Select")}">${I.ICON_CHECK}</span><button class="item-more phone-only" type="button" aria-label="${tr("Options")}">${I.ICON_MORE}</button>`;
   const quote = state.view.kind === "highlights" ? n.highlights?.map((x) => `“${x.text}”`).join("  ") : "";
   const desc = quote || n.note || n.excerpt || "";
   const icon = n.type === "folder" ? `<span class="kind-icon">${I.ICON_FOLDER}</span>` : faviconHtml(n);
@@ -1049,30 +1053,30 @@ function emptyStateEl(): HTMLElement {
     const box = h("div.empty-state");
     box.innerHTML = `
       <div class="empty-icon">${I.ICON_LEAF}</div>
-      <h2>Your little corner starts empty</h2>
-      <p>Save your first link, bring in your browser bookmarks, or take a one-minute tour.</p>
+      <h2>${tr("Your little corner starts empty")}</h2>
+      <p>${tr("Save your first link, bring in your browser bookmarks, or take a one-minute tour.")}</p>
       <div class="empty-actions">
-        <button class="btn primary" data-act="add">Add a link</button>
-        <button class="btn secondary" data-act="import">Import bookmarks</button>
-        <button class="btn secondary" data-act="tour">Take the tour</button>
+        <button class="btn primary" data-act="add">${tr("Add a link")}</button>
+        <button class="btn secondary" data-act="import">${tr("Import bookmarks")}</button>
+        <button class="btn secondary" data-act="tour">${tr("Take the tour")}</button>
       </div>
-      <p class="muted small">${phoneLayout() ? "Tip: in your browser, tap Share and choose Leaflet." : "Tip: paste a URL anywhere (Ctrl+V) or drag a link in from your browser."}</p>`;
+      <p class="muted small">${phoneLayout() ? tr("Tip: in your browser, tap Share and choose Leaflet.") : tr("Tip: paste a URL anywhere (Ctrl+V) or drag a link in from your browser.")}</p>`;
     box.querySelector('[data-act="add"]')!.addEventListener("click", () => openAddDialog());
     box.querySelector('[data-act="import"]')!.addEventListener("click", () => void importFromFile());
     box.querySelector('[data-act="tour"]')!.addEventListener("click", () => showTutorial(tutorialHooks()));
     return box;
   }
   const messages: Partial<Record<View["kind"], string>> = {
-    favorites: "No favorites yet. Use the star in a bookmark's details to add one.",
-    trash: "The trash is empty.",
-    duplicates: "No duplicate links. Nice and tidy!",
-    broken: "No broken links found. Use Tools → Check all links to scan your library.",
-    untagged: "Every bookmark has at least one tag.",
-    recent: "Nothing added in the last 30 days.",
-    unsorted: "Nothing unsorted — every bookmark lives in a collection.",
-    collection: "This collection is empty. Add a link, or move bookmarks into it.",
+    favorites: tr("No favorites yet. Use the star in a bookmark's details to add one."),
+    trash: tr("The trash is empty."),
+    duplicates: tr("No duplicate links. Nice and tidy!"),
+    broken: tr("No broken links found. Use Tools → Check all links to scan your library."),
+    untagged: tr("Every bookmark has at least one tag."),
+    recent: tr("Nothing added in the last 30 days."),
+    unsorted: tr("Nothing unsorted — every bookmark lives in a collection."),
+    collection: tr("This collection is empty. Add a link, or move bookmarks into it."),
   };
-  const text = state.query ? `Nothing matches “${state.query}” here.` : messages[v.kind] ?? "Nothing here yet.";
+  const text = state.query ? tr("Nothing matches “{0}” here.", state.query) : messages[v.kind] ?? tr("Nothing here yet.");
   return h("div.empty-state.small", {}, h("div.empty-icon", { html: I.ICON_LEAF }), h("p", { textContent: text }));
 }
 
@@ -1098,16 +1102,16 @@ function renderInspector(): void {
     const tagSet = new Map<string, number>();
     for (const n of nodes) for (const t of n.tags ?? []) tagSet.set(t, (tagSet.get(t) ?? 0) + 1);
     panel.append(
-      h("div.inspector-section", {}, h("h2", { textContent: `${ids.length} selected` }), h("p.muted", { textContent: "Use the toolbar above the list for bulk actions." })),
+      h("div.inspector-section", {}, h("h2", { textContent: tr("{0} selected", ids.length) }), h("p.muted", { textContent: tr("Use the toolbar above the list for bulk actions.") })),
     );
     if (tagSet.size) {
       const tags = h("div.tag-editor.readonly");
       for (const [t, c] of tagSet) {
         tags.append(
-          h("span.tag-chip", {}, h("span", { textContent: `#${t}${c < nodes.length ? ` (${c})` : ""}` }), h("button", { type: "button", title: `Remove #${t} from selection`, html: "×", onclick: () => removeTagFrom(ids, t) })),
+          h("span.tag-chip", {}, h("span", { textContent: `#${t}${c < nodes.length ? ` (${c})` : ""}` }), h("button", { type: "button", title: tr("Remove #{0} from selection", t), html: "×", onclick: () => removeTagFrom(ids, t) })),
         );
       }
-      panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: "Tags in selection" }), tags));
+      panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: tr("Tags in selection") }), tags));
     }
     return;
   }
@@ -1136,10 +1140,10 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
     "div.inspector-head",
     {},
     h("span.item-icon", { html: faviconHtml(node) }),
-    h("span.inspector-domain", { textContent: domainOf(node.url) || "Bookmark" }),
+    h("span.inspector-domain", { textContent: domainOf(node.url) || tr("Bookmark") }),
     h("button.icon-only.fav-toggle", {
       type: "button",
-      title: node.favorite ? "Remove from favorites (F)" : "Add to favorites (F)",
+      title: node.favorite ? tr("Remove from favorites (F)") : tr("Add to favorites (F)"),
       class: node.favorite ? "on" : undefined,
       html: node.favorite ? I.ICON_STAR_FILLED : I.ICON_STAR,
       disabled: trashed,
@@ -1155,31 +1159,31 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
       title.blur();
     }
   });
-  title.addEventListener("change", () => updateNode(node.id, { title: title.value.replace(/\s+/g, " ").trim() || node.title }, "Rename"));
+  title.addEventListener("change", () => updateNode(node.id, { title: title.value.replace(/\s+/g, " ").trim() || node.title }, tr("Rename")));
 
   const url = h("input", { type: "url", value: node.url, spellcheck: false, name: "url", disabled: trashed });
-  url.addEventListener("change", () => updateNode(node.id, { url: url.value.trim() }, "Edit URL"));
+  url.addEventListener("change", () => updateNode(node.id, { url: url.value.trim() }, tr("Edit URL")));
   const urlActions = h(
     "span.field-actions",
     {},
-    h("button.icon-only.small", { type: "button", title: "Copy link", html: I.ICON_COPY, onclick: (e: Event) => (e.preventDefault(), void copyText(node.url)) }),
-    h("button.icon-only.small", { type: "button", title: "Open in browser", html: I.ICON_OPEN, onclick: (e: Event) => (e.preventDefault(), void openBookmarks([node.id])) }),
+    h("button.icon-only.small", { type: "button", title: tr("Copy link"), html: I.ICON_COPY, onclick: (e: Event) => (e.preventDefault(), void copyText(node.url)) }),
+    h("button.icon-only.small", { type: "button", title: tr("Open in browser"), html: I.ICON_OPEN, onclick: (e: Event) => (e.preventDefault(), void openBookmarks([node.id])) }),
   );
 
-  const note = h("textarea", { rows: 4, value: node.note ?? "", placeholder: "Add a note…", name: "note", disabled: trashed });
-  note.addEventListener("change", () => updateNode(node.id, { note: note.value.trim() }, "Edit note"));
+  const note = h("textarea", { rows: 4, value: node.note ?? "", placeholder: tr("Add a note…"), name: "note", disabled: trashed });
+  note.addEventListener("change", () => updateNode(node.id, { note: note.value.trim() }, tr("Edit note")));
 
-  const form = h("div.inspector-form", {}, field("Title", title), field("URL", url, urlActions));
+  const form = h("div.inspector-form", {}, field(tr("Title"), title), field("URL", url, urlActions));
 
-  if (node.excerpt) form.append(h("div.field", {}, h("span.field-label", { textContent: "Description" }), h("p.excerpt", { textContent: node.excerpt })));
-  form.append(field("Note", note), field("Tags", tagEditor(node, trashed)));
+  if (node.excerpt) form.append(h("div.field", {}, h("span.field-label", { textContent: tr("Description") }), h("p.excerpt", { textContent: node.excerpt })));
+  form.append(field(tr("Note"), note), field(tr("Tags"), tagEditor(node, trashed)));
   if (node.highlights?.length) form.append(highlightList(node, trashed));
 
   if (!trashed) {
     const parentId = findById(state.lib.forest, node.id)?.parentNode?.id ?? null;
     const folder = folderSelect(parentId);
     folder.addEventListener("change", () => moveWithToast([node.id], folder.value || null));
-    form.append(field("Collection", folder));
+    form.append(field(tr("Collection"), folder));
   }
   panel.append(form);
 
@@ -1187,70 +1191,70 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
   const meta = h(
     "dl.meta-list",
     {},
-    h("dt", { textContent: "Type" }),
+    h("dt", { textContent: tr("Type") }),
     h("dd", { textContent: kind[0].toUpperCase() + kind.slice(1) }),
-    h("dt", { textContent: "Added" }),
+    h("dt", { textContent: tr("Added") }),
     h("dd", { textContent: formatDateTime(node.addDate) }),
-    h("dt", { textContent: "Last opened" }),
-    h("dd", { textContent: node.lastVisit ? relativeTime(node.lastVisit) : "Never" }),
-    h("dt", { textContent: "Modified" }),
+    h("dt", { textContent: tr("Last opened") }),
+    h("dd", { textContent: node.lastVisit ? relativeTime(node.lastVisit) : tr("Never") }),
+    h("dt", { textContent: tr("Modified") }),
     h("dd", { textContent: node.lastModified ? relativeTime(node.lastModified) : "—" }),
-    h("dt", { textContent: "Saved copy" }),
-    h("dd", { textContent: node.archivedAt ? relativeTime(node.archivedAt) : node.file && isWebUrl(node.url) ? "File kept" : "None" }),
-    h("dt", { textContent: "Reminder" }),
-    h("dd", { textContent: node.remindAt ? formatDateTime(node.remindAt) : "None" }),
-    h("dt", { textContent: "Link check" }),
-    h("dd", { textContent: node.checkedAt ? `${node.broken ? "Broken" : "OK"} · ${relativeTime(node.checkedAt)}` : "Not checked" }),
+    h("dt", { textContent: tr("Saved copy") }),
+    h("dd", { textContent: node.archivedAt ? relativeTime(node.archivedAt) : node.file && isWebUrl(node.url) ? tr("File kept") : tr("None") }),
+    h("dt", { textContent: tr("Reminder") }),
+    h("dd", { textContent: node.remindAt ? formatDateTime(node.remindAt) : tr("None") }),
+    h("dt", { textContent: tr("Link check") }),
+    h("dd", { textContent: node.checkedAt ? `${node.broken ? tr("Broken") : "OK"} · ${relativeTime(node.checkedAt)}` : tr("Not checked") }),
   );
   panel.append(meta);
 
   const actions = h("div.inspector-actions");
   if (trashed) {
     actions.append(
-      h("button.btn.primary", { type: "button", textContent: "Restore", onclick: () => restoreFromTrash([node.id]) }),
-      h("button.btn.danger", { type: "button", textContent: "Delete forever", onclick: () => void deleteForeverConfirm([node.id]) }),
+      h("button.btn.primary", { type: "button", textContent: tr("Restore"), onclick: () => restoreFromTrash([node.id]) }),
+      h("button.btn.danger", { type: "button", textContent: tr("Delete forever"), onclick: () => void deleteForeverConfirm([node.id]) }),
     );
   } else {
     actions.append(
-      h("button.btn.primary", { type: "button", onclick: () => void openBookmarks([node.id]) }, h("span", { html: I.ICON_OPEN }), h("span", { textContent: "Open" })),
+      h("button.btn.primary", { type: "button", onclick: () => void openBookmarks([node.id]) }, h("span", { html: I.ICON_OPEN }), h("span", { textContent: tr("Open") })),
       ...(isWebUrl(node.url)
         ? [
             node.archivedAt || canView(node)
-              ? h("button.btn.secondary", { type: "button", title: "Read the saved copy (R)", onclick: () => void openReader(node.id) }, h("span", { html: I.ICON_READER }), h("span", { textContent: "Read" }))
-              : h("button.btn.secondary", { type: "button", title: "Save a readable copy of the page", onclick: () => void archiveMany([node.id]) }, h("span", { html: I.ICON_READER }), h("span", { textContent: "Save copy" })),
+              ? h("button.btn.secondary", { type: "button", title: tr("Read the saved copy (R)"), onclick: () => void openReader(node.id) }, h("span", { html: I.ICON_READER }), h("span", { textContent: tr("Read") }))
+              : h("button.btn.secondary", { type: "button", title: tr("Save a readable copy of the page"), onclick: () => void archiveMany([node.id]) }, h("span", { html: I.ICON_READER }), h("span", { textContent: tr("Save copy") })),
           ]
         : []),
-      h("button.btn.secondary", { type: "button", onclick: () => reminderDialog([node.id]) }, h("span", { html: I.ICON_BELL }), h("span", { textContent: "Remind" })),
-      h("button.btn.secondary", { type: "button", title: "Re-fetch title, description, cover & icon", onclick: () => void refreshMetadata([node.id]) }, h("span", { html: I.ICON_REFRESH }), h("span", { textContent: "Refresh" })),
-      h("button.btn.secondary", { type: "button", onclick: () => void checkLinksFor([node.id]) }, h("span", { html: I.ICON_BROKEN }), h("span", { textContent: "Check" })),
-      h("button.btn.danger", { type: "button", onclick: () => trashWithUndo([node.id]) }, h("span", { html: I.ICON_TRASH }), h("span", { textContent: "Delete" })),
+      h("button.btn.secondary", { type: "button", onclick: () => reminderDialog([node.id]) }, h("span", { html: I.ICON_BELL }), h("span", { textContent: tr("Remind") })),
+      h("button.btn.secondary", { type: "button", title: tr("Re-fetch title, description, cover & icon"), onclick: () => void refreshMetadata([node.id]) }, h("span", { html: I.ICON_REFRESH }), h("span", { textContent: tr("Refresh") })),
+      h("button.btn.secondary", { type: "button", onclick: () => void checkLinksFor([node.id]) }, h("span", { html: I.ICON_BROKEN }), h("span", { textContent: tr("Check") })),
+      h("button.btn.danger", { type: "button", onclick: () => trashWithUndo([node.id]) }, h("span", { html: I.ICON_TRASH }), h("span", { textContent: tr("Delete") })),
     );
   }
   panel.append(actions);
 }
 
 function highlightList(node: Node, readonly: boolean): HTMLElement {
-  const box = h("div.field", {}, h("span.field-label", { textContent: `Highlights (${node.highlights!.length})` }));
+  const box = h("div.field", {}, h("span.field-label", { textContent: tr("Highlights ({0})", node.highlights!.length) }));
   for (const x of node.highlights!) {
     const actions = readonly
       ? null
       : h(
           "div.hl-actions",
           {},
-          ...HIGHLIGHT_COLORS.map((c) => h("button.hl-dot", { type: "button", class: `hl-${c}${c === x.color ? " on" : ""}`, title: c, "aria-label": `Color ${c}`, onclick: () => updateHighlight(node.id, x.id, { color: c }) })),
+          ...HIGHLIGHT_COLORS.map((c) => h("button.hl-dot", { type: "button", class: `hl-${c}${c === x.color ? " on" : ""}`, title: COLOR_NAMES[c], "aria-label": tr("Color: {0}", COLOR_NAMES[c]), onclick: () => updateHighlight(node.id, x.id, { color: c }) })),
           h("span.spacer"),
-          x.page && canView(node) ? h("button.icon-only.small", { type: "button", title: /\.pdf$/i.test(node.file!) ? `Show on page ${x.page}` : "Show in the book", html: I.ICON_READER, onclick: () => void openDocument(node.id, x.id) }) : null,
-          h("button.icon-only.small", { type: "button", title: "Copy", html: I.ICON_COPY, onclick: () => void copyText(x.text, "Highlight") }),
+          x.page && canView(node) ? h("button.icon-only.small", { type: "button", title: /\.pdf$/i.test(node.file!) ? tr("Show on page {0}", x.page) : tr("Show in the book"), html: I.ICON_READER, onclick: () => void openDocument(node.id, x.id) }) : null,
+          h("button.icon-only.small", { type: "button", title: tr("Copy"), html: I.ICON_COPY, onclick: () => void copyText(x.text, tr("Highlight")) }),
           h("button.icon-only.small", {
             type: "button",
-            title: x.note ? "Edit note" : "Add a note",
+            title: x.note ? tr("Edit note") : tr("Add a note"),
             html: I.ICON_NOTE,
             onclick: async () => {
-              const text = await promptDialog("Note on this highlight", "Note", x.note ?? "", { confirm: "Save" });
+              const text = await promptDialog(tr("Note on this highlight"), tr("Note"), x.note ?? "", { confirm: tr("Save") });
               if (text !== null) updateHighlight(node.id, x.id, { note: text });
             },
           }),
-          h("button.icon-only.small", { type: "button", title: "Delete highlight", html: I.ICON_TRASH, onclick: () => removeHighlight(node.id, x.id) }),
+          h("button.icon-only.small", { type: "button", title: tr("Delete highlight"), html: I.ICON_TRASH, onclick: () => removeHighlight(node.id, x.id) }),
         );
     box.append(highlightCard(x, actions));
   }
@@ -1264,13 +1268,13 @@ function tagEditor(node: Node, readonly: boolean): HTMLElement {
       h(
         "span.tag-chip",
         {},
-        h("button.tag-link", { type: "button", textContent: `#${t}`, title: `Show #${t}`, onclick: (e: Event) => (e.preventDefault(), setView({ kind: "tag", tag: t })) }),
-        readonly ? null : h("button", { type: "button", title: `Remove #${t}`, html: "×", onclick: (e: Event) => (e.preventDefault(), removeTagFrom([node.id], t)) }),
+        h("button.tag-link", { type: "button", textContent: `#${t}`, title: tr("Show #{0}", t), onclick: (e: Event) => (e.preventDefault(), setView({ kind: "tag", tag: t })) }),
+        readonly ? null : h("button", { type: "button", title: tr("Remove #{0}", t), html: "×", onclick: (e: Event) => (e.preventDefault(), removeTagFrom([node.id], t)) }),
       ),
     );
   }
   if (!readonly) {
-    const input = h("input.tag-input", { type: "text", placeholder: node.tags?.length ? "" : "Add tags…", spellcheck: false, list: "inspector-tags-dl", name: "tags" });
+    const input = h("input.tag-input", { type: "text", placeholder: node.tags?.length ? "" : tr("Add tags…"), spellcheck: false, list: "inspector-tags-dl", name: "tags" });
     const commit = () => {
       const tags = parseTags(input.value);
       input.value = "";
@@ -1304,54 +1308,54 @@ function renderFolderInspector(panel: HTMLElement, node: Node): void {
       "div.inspector-head",
       {},
       h("span.item-icon", { html: I.ICON_FOLDER, style: node.color ? `color:${node.color}` : "" }),
-      h("span.inspector-domain", { textContent: "Collection" }),
+      h("span.inspector-domain", { textContent: tr("Collection") }),
     ),
   );
   const title = h("input", { type: "text", value: node.title, spellcheck: false, disabled: trashed });
-  title.addEventListener("change", () => updateNode(node.id, { title: title.value.trim() || node.title }, "Rename collection"));
-  const note = h("textarea", { rows: 3, value: node.note ?? "", placeholder: "Describe this collection…", disabled: trashed });
-  note.addEventListener("change", () => updateNode(node.id, { note: note.value.trim() }, "Edit description"));
+  title.addEventListener("change", () => updateNode(node.id, { title: title.value.trim() || node.title }, tr("Rename collection")));
+  const note = h("textarea", { rows: 3, value: node.note ?? "", placeholder: tr("Describe this collection…"), disabled: trashed });
+  note.addEventListener("change", () => updateNode(node.id, { note: note.value.trim() }, tr("Edit description")));
   const emoji = h("input.emoji-input", { type: "text", value: node.emoji ?? "", placeholder: "📁", maxlength: 16, disabled: trashed });
   emoji.addEventListener("change", () => {
     const first = [...new Intl.Segmenter().segment(emoji.value.trim())][0]?.segment ?? "";
-    updateNode(node.id, { emoji: first }, "Collection icon");
+    updateNode(node.id, { emoji: first }, tr("Collection icon"));
   });
   const colors = h("div.color-row");
   for (const c of FOLDER_COLORS) {
-    const b = h("button.swatch.small", { type: "button", title: c || "Default", class: (node.color ?? "") === c ? "active" : undefined, disabled: trashed });
+    const b = h("button.swatch.small", { type: "button", title: c || tr("Default"), class: (node.color ?? "") === c ? "active" : undefined, disabled: trashed });
     b.style.setProperty("--c", c || "var(--text-faint)");
-    b.addEventListener("click", () => updateNode(node.id, { color: c }, "Collection color"));
+    b.addEventListener("click", () => updateNode(node.id, { color: c }, tr("Collection color")));
     colors.append(b);
   }
   panel.append(
     h(
       "div.inspector-form",
       {},
-      field("Name", title),
-      field("Description", note),
-      h("div.field", {}, h("span.field-label", { textContent: "Color" }), colors),
-      field("Icon (one emoji)", emoji),
+      field(tr("Name"), title),
+      field(tr("Description"), note),
+      h("div.field", {}, h("span.field-label", { textContent: tr("Color") }), colors),
+      field(tr("Icon (one emoji)"), emoji),
     ),
     h(
       "dl.meta-list",
       {},
-      h("dt", { textContent: "Bookmarks" }),
-      h("dd", { textContent: bookmarks.toLocaleString() }),
-      h("dt", { textContent: "Sub-collections" }),
-      h("dd", { textContent: folders.toLocaleString() }),
-      h("dt", { textContent: "Created" }),
+      h("dt", { textContent: tr("Bookmarks") }),
+      h("dd", { textContent: bookmarks.toLocaleString(locale()) }),
+      h("dt", { textContent: tr("Sub-collections") }),
+      h("dd", { textContent: folders.toLocaleString(locale()) }),
+      h("dt", { textContent: tr("Created") }),
       h("dd", { textContent: formatDate(node.addDate) }),
     ),
   );
   const actions = h("div.inspector-actions");
   if (trashed) {
-    actions.append(h("button.btn.primary", { type: "button", textContent: "Restore", onclick: () => restoreFromTrash([node.id]) }));
+    actions.append(h("button.btn.primary", { type: "button", textContent: tr("Restore"), onclick: () => restoreFromTrash([node.id]) }));
   } else {
     actions.append(
-      h("button.btn.primary", { type: "button", textContent: "Add bookmark here", onclick: () => openAddDialog(node.id) }),
-      h("button.btn.secondary", { type: "button", textContent: "New sub-collection", onclick: () => void newCollection(node.id) }),
-      h("button.btn.secondary", { type: "button", textContent: "Export…", onclick: () => exportDialog(node.id, node.title) }),
-      h("button.btn.danger", { type: "button", textContent: "Delete", onclick: () => void deleteFolder(node.id) }),
+      h("button.btn.primary", { type: "button", textContent: tr("Add bookmark here"), onclick: () => openAddDialog(node.id) }),
+      h("button.btn.secondary", { type: "button", textContent: tr("New sub-collection"), onclick: () => void newCollection(node.id) }),
+      h("button.btn.secondary", { type: "button", textContent: tr("Export…"), onclick: () => exportDialog(node.id, node.title) }),
+      h("button.btn.danger", { type: "button", textContent: tr("Delete"), onclick: () => void deleteFolder(node.id) }),
     );
   }
   panel.append(actions);
@@ -1368,33 +1372,33 @@ function renderOverview(panel: HTMLElement): void {
   const topDomains = [...domains].sort((a, b) => b[1] - a[1]).slice(0, 8);
   const topTags = [...tagsNow()].sort((a, b) => b[1] - a[1]).slice(0, 12);
   panel.append(
-    h("div.inspector-section", {}, h("h2", { textContent: "Library" }), h("div.stat-grid", {}, stat(all.length, "bookmarks"), stat(folders, "collections"), stat(tagsNow().size, "tags"), stat(all.filter((i) => i.node.favorite).length, "favorites"))),
+    h("div.inspector-section", {}, h("h2", { textContent: tr("Library") }), h("div.stat-grid", {}, stat(all.length, tr("bookmarks")), stat(folders, tr("collections")), stat(tagsNow().size, tr("tags")), stat(all.filter((i) => i.node.favorite).length, tr("favorites")))),
   );
   if (topDomains.length) {
     const list = h("div.rank-list");
     for (const [d, c] of topDomains) {
       list.append(h("button.rank-item", { type: "button", onclick: () => searchFor(`site:${d}`) }, h("span", { textContent: d }), h("span.muted", { textContent: String(c) })));
     }
-    panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: "Top sites" }), list));
+    panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: tr("Top sites") }), list));
   }
   if (topTags.length) {
     const cloud = h("div.tag-editor.readonly");
     for (const [t, c] of topTags) cloud.append(h("button.tag-chip.tag-link", { type: "button", textContent: `#${t} ${c}`, onclick: () => setView({ kind: "tag", tag: t }) }));
-    panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: "Popular tags" }), cloud));
+    panel.append(h("div.inspector-section", {}, h("span.field-label", { textContent: tr("Popular tags") }), cloud));
   }
-  panel.append(h("p.muted.small.inspector-hint", { textContent: "Select a bookmark to see and edit its details. Press Ctrl+K for the command palette." }));
+  panel.append(h("p.muted.small.inspector-hint", { textContent: tr("Select a bookmark to see and edit its details. Press Ctrl+K for the command palette.") }));
 }
 
 function stat(n: number, label: string): HTMLElement {
-  return h("div.stat", {}, h("strong", { textContent: n.toLocaleString() }), h("span.muted", { textContent: label }));
+  return h("div.stat", {}, h("strong", { textContent: n.toLocaleString(locale()) }), h("span.muted", { textContent: label }));
 }
 
 async function saveCurrentSearch(): Promise<void> {
   const query = state.query.trim();
-  const name = await promptDialog("Save this search", "Name", query, { confirm: "Save" });
+  const name = await promptDialog(tr("Save this search"), tr("Name"), query, { confirm: tr("Save") });
   if (name) {
     saveSearch(name, query);
-    toast("Search saved in the sidebar", { label: "Undo", run: () => undo() });
+    toast(tr("Search saved in the sidebar"), { label: tr("Undo"), run: () => undo() });
   }
 }
 
@@ -1418,24 +1422,24 @@ function searchFor(q: string): void {
 
 function renderStatus(): void {
   const { folders, bookmarks } = totalsNow();
-  $("#stats").textContent = `${bookmarks.toLocaleString()} bookmarks · ${folders.toLocaleString()} collections`;
+  $("#stats").textContent = `${trn(bookmarks, "{0} bookmark", "{0} bookmarks")} · ${trn(folders, "{0} collection", "{0} collections")}`;
   const file = $("#file-status");
   if (state.linkedFile) {
     const name = state.linkedFile.split(/[\\/]/).pop();
     file.textContent = `⇄ ${name}${state.fileDirty ? " (unsynced)" : ""}`;
-    file.title = `Linked to ${state.linkedFile}`;
+    file.title = tr("Linked to {0}", state.linkedFile);
   } else {
     file.textContent = "";
   }
   $(".statusbar").classList.toggle("failed", !!state.saveError);
   const save = $("#save-status");
-  save.textContent = state.saveError ? "⚠ Save failed" : "Saved";
-  save.title = state.saveError ?? "Your library is saved automatically";
+  save.textContent = state.saveError ? tr("⚠ Save failed") : tr("Saved");
+  save.title = state.saveError ?? tr("Your library is saved automatically");
   save.classList.toggle("dirty", !!state.saveError);
   const backupError = state.settings.backupFolder && lastBackup().error;
   if (!state.saveError && backupError) {
-    save.textContent = "Saved · ⚠ backup folder";
-    save.title = `The copy in ${state.settings.backupFolder} failed: ${backupError}`;
+    save.textContent = tr("Saved · ⚠ backup folder");
+    save.title = tr("The copy in {0} failed: {1}", state.settings.backupFolder, backupError);
   }
 }
 
@@ -1501,7 +1505,7 @@ function targetIds(): string[] {
 // ---------------------------------------------------------------------------
 
 async function newCollection(parentId: string | null = null): Promise<void> {
-  const name = await promptDialog(parentId ? "New sub-collection" : "New collection", "Name", "", { confirm: "Create", placeholder: "e.g. Reading list" });
+  const name = await promptDialog(parentId ? tr("New sub-collection") : tr("New collection"), tr("Name"), "", { confirm: tr("Create"), placeholder: tr("e.g. Reading list") });
   if (!name) return;
   const f = addFolder(parentId, name);
   setView({ kind: "collection", id: f.id });
@@ -1510,8 +1514,8 @@ async function newCollection(parentId: string | null = null): Promise<void> {
 async function renameCollection(id: string): Promise<void> {
   const node = getNode(id);
   if (!node) return;
-  const name = await promptDialog("Rename collection", "Name", node.title, { confirm: "Rename" });
-  if (name) updateNode(id, { title: name }, "Rename collection");
+  const name = await promptDialog(tr("Rename collection"), tr("Name"), node.title, { confirm: tr("Rename") });
+  if (name) updateNode(id, { title: name }, tr("Rename collection"));
 }
 
 async function deleteFolder(id: string): Promise<void> {
@@ -1519,7 +1523,7 @@ async function deleteFolder(id: string): Promise<void> {
   if (!node) return;
   const n = deepCount(node);
   if (state.settings.confirmFolderDelete && n > 0) {
-    const ok = await confirmDialog("Delete collection", `Move “${node.title}” and its ${n} bookmark${n === 1 ? "" : "s"} to the trash?`, { confirm: "Move to trash", danger: true });
+    const ok = await confirmDialog(tr("Delete collection"), trn(n, "Move “{1}” and its {0} bookmark to the trash?", "Move “{1}” and its {0} bookmarks to the trash?", node.title), { confirm: tr("Move to trash"), danger: true });
     if (!ok) return;
   }
   trashWithUndo([id]);
@@ -1527,31 +1531,31 @@ async function deleteFolder(id: string): Promise<void> {
 
 function mergeWithToast(id: string, into: string): void {
   const [from, target] = [getNode(id)?.title, getNode(into)?.title];
-  if (mergeFolder(id, into)) toast(`Merged “${from}” into “${target}”`, { label: "Undo", run: () => undo() });
+  if (mergeFolder(id, into)) toast(tr("Merged “{0}” into “{1}”", from, target), { label: tr("Undo"), run: () => undo() });
 }
 
 function showFolderMenu(id: string, anchor: HTMLElement | { x: number; y: number }): void {
   const node = getNode(id);
   if (!node) return;
   const entries: MenuEntry[] = [
-    { label: "Open", icon: I.ICON_FOLDER_OPEN, run: () => setView({ kind: "collection", id }) },
-    { label: "Add bookmark here", icon: I.ICON_PLUS, run: () => openAddDialog(id) },
-    { label: "New sub-collection", icon: I.ICON_FOLDER, run: () => void newCollection(id) },
+    { label: tr("Open"), icon: I.ICON_FOLDER_OPEN, run: () => setView({ kind: "collection", id }) },
+    { label: tr("Add bookmark here"), icon: I.ICON_PLUS, run: () => openAddDialog(id) },
+    { label: tr("New sub-collection"), icon: I.ICON_FOLDER, run: () => void newCollection(id) },
     "separator",
-    { label: "Rename", hint: "F2", run: () => renameInPlace(id) },
-    { label: "Merge into…", icon: I.ICON_MOVE, run: () => mergeDialog(node, (into) => mergeWithToast(id, into)) },
-    { label: "Edit details", run: () => ((state.focusId = id), (state.inspectorOpen = true), notify()) },
-    { label: "Sort by name", icon: I.ICON_SORT, run: () => sortFolder(id, "title") },
-    { label: "Sort by newest", run: () => sortFolder(id, "newest") },
-    { label: "Sort by site", run: () => sortFolder(id, "domain") },
-    ...(hasOwnLook({ kind: "collection", id }) ? [{ label: "Use the usual layout and order", run: () => resetLook({ kind: "collection", id }) }] : []),
+    { label: tr("Rename"), hint: "F2", run: () => renameInPlace(id) },
+    { label: tr("Merge into…"), icon: I.ICON_MOVE, run: () => mergeDialog(node, (into) => mergeWithToast(id, into)) },
+    { label: tr("Edit details"), run: () => ((state.focusId = id), (state.inspectorOpen = true), notify()) },
+    { label: tr("Sort by name"), icon: I.ICON_SORT, run: () => sortFolder(id, "title") },
+    { label: tr("Sort by newest"), run: () => sortFolder(id, "newest") },
+    { label: tr("Sort by site"), run: () => sortFolder(id, "domain") },
+    ...(hasOwnLook({ kind: "collection", id }) ? [{ label: tr("Use the usual layout and order"), run: () => resetLook({ kind: "collection", id }) }] : []),
     "separator",
-    { label: "Open all links", icon: I.ICON_OPEN, run: () => void openBookmarks(allBookmarks(node.children).map((i) => i.node.id)) },
-    { label: "Fetch missing details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(allBookmarks(node.children).map((i) => i.node.id), false) },
-    { label: "Check links", icon: I.ICON_BROKEN, run: () => void checkLinksFor(allBookmarks(node.children).map((i) => i.node.id)) },
-    { label: "Export…", icon: I.ICON_EXPORT, run: () => exportDialog(id, node.title) },
+    { label: tr("Open all links"), icon: I.ICON_OPEN, run: () => void openBookmarks(allBookmarks(node.children).map((i) => i.node.id)) },
+    { label: tr("Fetch missing details"), icon: I.ICON_REFRESH, run: () => void refreshMetadata(allBookmarks(node.children).map((i) => i.node.id), false) },
+    { label: tr("Check links"), icon: I.ICON_BROKEN, run: () => void checkLinksFor(allBookmarks(node.children).map((i) => i.node.id)) },
+    { label: tr("Export…"), icon: I.ICON_EXPORT, run: () => exportDialog(id, node.title) },
     "separator",
-    { label: "Delete", icon: I.ICON_TRASH, danger: true, run: () => void deleteFolder(id) },
+    { label: tr("Delete"), icon: I.ICON_TRASH, danger: true, run: () => void deleteFolder(id) },
   ];
   if (anchor instanceof HTMLElement) showMenuAt(anchor, entries);
   else showMenu(entries, anchor.x, anchor.y);
@@ -1560,20 +1564,20 @@ function showFolderMenu(id: string, anchor: HTMLElement | { x: number; y: number
 function showTagMenu(tag: string, x: number, y: number): void {
   showMenu(
     [
-      { label: `Show #${tag}`, icon: I.ICON_TAG, run: () => setView({ kind: "tag", tag }) },
+      { label: tr("Show #{0}", tag), icon: I.ICON_TAG, run: () => setView({ kind: "tag", tag }) },
       {
-        label: "Rename…",
+        label: tr("Rename…"),
         run: async () => {
-          const name = await promptDialog("Rename tag", "New name (an existing tag name merges them)", tag, { confirm: "Rename", suggestions: [...tagsNow().keys()] });
+          const name = await promptDialog(tr("Rename tag"), tr("New name (an existing tag name merges them)"), tag, { confirm: tr("Rename"), suggestions: [...tagsNow().keys()] });
           if (name) renameTag(tag, name);
         },
       },
       {
-        label: "Delete tag",
+        label: tr("Delete tag"),
         icon: I.ICON_TRASH,
         danger: true,
         run: async () => {
-          if (await confirmDialog("Delete tag", `Remove #${tag} from every bookmark? The bookmarks themselves stay.`, { confirm: "Delete tag", danger: true })) deleteTag(tag);
+          if (await confirmDialog(tr("Delete tag"), tr("Remove #{0} from every bookmark? The bookmarks themselves stay.", tag), { confirm: tr("Delete tag"), danger: true })) deleteTag(tag);
         },
       },
     ],
@@ -1592,8 +1596,8 @@ function showItemMenu(id: string, x: number, y: number): void {
   if (isInTrash(id)) {
     showMenu(
       [
-        { label: "Restore", icon: I.ICON_RESTORE, run: () => restoreFromTrash(ids) },
-        { label: "Delete permanently", icon: I.ICON_TRASH, danger: true, run: () => void deleteForeverConfirm(ids) },
+        { label: tr("Restore"), icon: I.ICON_RESTORE, run: () => restoreFromTrash(ids) },
+        { label: tr("Delete permanently"), icon: I.ICON_TRASH, danger: true, run: () => void deleteForeverConfirm(ids) },
       ],
       x,
       y,
@@ -1604,41 +1608,41 @@ function showItemMenu(id: string, x: number, y: number): void {
   const parent = findById(state.lib.forest, id)?.parentNode;
   showMenu(
     [
-      ...(many ? [{ heading: `${ids.length} selected` }] : []),
+      ...(many ? [{ heading: tr("{0} selected", ids.length) }] : []),
       ...(phoneLayout() && !many
         ? [
-            { label: "Details", icon: I.ICON_NOTE, run: () => showDetails(id) },
-            { label: "Select", icon: I.ICON_CHECK, run: () => startSelecting(id) },
+            { label: tr("Details"), icon: I.ICON_NOTE, run: () => showDetails(id) },
+            { label: tr("Select"), icon: I.ICON_CHECK, run: () => startSelecting(id) },
           ]
         : []),
-      { label: many ? "Open all" : "Open", icon: I.ICON_OPEN, hint: "Enter", run: () => void openBookmarks(ids) },
-      { label: many ? "Copy links" : "Copy link", icon: I.ICON_COPY, run: () => copyLinks(ids) },
+      { label: many ? tr("Open all") : tr("Open"), icon: I.ICON_OPEN, hint: "Enter", run: () => void openBookmarks(ids) },
+      { label: many ? tr("Copy links") : tr("Copy link"), icon: I.ICON_COPY, run: () => copyLinks(ids) },
       ...(!many && state.view.kind !== "collection"
-        ? [{ label: parent ? `Show in “${parent.title}”` : "Show in Unsorted", icon: I.ICON_FOLDER_OPEN, run: () => revealInCollection(id) }]
+        ? [{ label: parent ? tr("Show in “{0}”", parent.title) : tr("Show in Unsorted"), icon: I.ICON_FOLDER_OPEN, run: () => revealInCollection(id) }]
         : []),
       "separator",
       {
-        label: ids.every((i) => getNode(i)?.favorite) ? "Remove from favorites" : "Add to favorites",
+        label: ids.every((i) => getNode(i)?.favorite) ? tr("Remove from favorites") : tr("Add to favorites"),
         icon: I.ICON_STAR,
         hint: "F",
         run: () => setFavorite(ids, !ids.every((i) => getNode(i)?.favorite)),
       },
-      { label: "Add tags…", icon: I.ICON_TAG, hint: "T", run: () => void tagDialog(ids) },
-      ...(ids.some((i) => getNode(i)?.tags?.length) ? [{ label: "Remove a tag…", run: () => untagMenu(ids, x, y) }] : []),
-      { label: "Move to…", icon: I.ICON_MOVE, hint: "M", run: () => moveDialog(ids.length, (f) => moveWithToast(ids, f)) },
-      ...(!many ? [{ label: "Edit title", hint: "E", run: () => editTitle(id) }] : []),
+      { label: tr("Add tags…"), icon: I.ICON_TAG, hint: "T", run: () => void tagDialog(ids) },
+      ...(ids.some((i) => getNode(i)?.tags?.length) ? [{ label: tr("Remove a tag…"), run: () => untagMenu(ids, x, y) }] : []),
+      { label: tr("Move to…"), icon: I.ICON_MOVE, hint: "M", run: () => moveDialog(ids.length, (f) => moveWithToast(ids, f)) },
+      ...(!many ? [{ label: tr("Edit title"), hint: "E", run: () => editTitle(id) }] : []),
       "separator",
-      ...(!many && (node.archivedAt || canView(node)) ? [{ label: canView(node) ? "Read and highlight" : "Read saved copy", icon: I.ICON_READER, hint: "R", run: () => void openReader(id) }] : []),
-      ...(!many && node.file ? [{ label: "Open in another app", icon: I.ICON_OPEN, run: () => void openStoredFile(node.file!) }] : []),
-      ...(!many && isWebUrl(node.url) && !node.file ? [{ label: "View exact copy", icon: I.ICON_READER, run: () => void openExact(id) }] : []),
-      { label: many ? "Save copies of pages" : node.archivedAt ? "Save a new copy" : "Save a copy of the page", icon: I.ICON_READER, run: () => void archiveMany(ids) },
-      ...(!many && isWebUrl(node.url) ? [{ label: "Find in the Wayback Machine", icon: I.ICON_CLOCK, run: () => void openLink(`https://web.archive.org/web/${node.url}`) }] : []),
-      { label: "Remind me…", icon: I.ICON_BELL, run: () => reminderDialog(ids) },
-      { label: "Refresh details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(ids) },
-      { label: "Check link" + (many ? "s" : ""), icon: I.ICON_BROKEN, run: () => void checkLinksFor(ids) },
-      { label: many ? "Export these…" : "Export…", icon: I.ICON_EXPORT, run: () => exportDialog(null, undefined, ids) },
+      ...(!many && (node.archivedAt || canView(node)) ? [{ label: canView(node) ? tr("Read and highlight") : tr("Read saved copy"), icon: I.ICON_READER, hint: "R", run: () => void openReader(id) }] : []),
+      ...(!many && node.file ? [{ label: tr("Open in another app"), icon: I.ICON_OPEN, run: () => void openStoredFile(node.file!) }] : []),
+      ...(!many && isWebUrl(node.url) && !node.file ? [{ label: tr("View exact copy"), icon: I.ICON_READER, run: () => void openExact(id) }] : []),
+      { label: many ? tr("Save copies of pages") : node.archivedAt ? tr("Save a new copy") : tr("Save a copy of the page"), icon: I.ICON_READER, run: () => void archiveMany(ids) },
+      ...(!many && isWebUrl(node.url) ? [{ label: tr("Find in the Wayback Machine"), icon: I.ICON_CLOCK, run: () => void openLink(`https://web.archive.org/web/${node.url}`) }] : []),
+      { label: tr("Remind me…"), icon: I.ICON_BELL, run: () => reminderDialog(ids) },
+      { label: tr("Refresh details"), icon: I.ICON_REFRESH, run: () => void refreshMetadata(ids) },
+      { label: tr("Check link") + (many ? "s" : ""), icon: I.ICON_BROKEN, run: () => void checkLinksFor(ids) },
+      { label: many ? tr("Export these…") : tr("Export…"), icon: I.ICON_EXPORT, run: () => exportDialog(null, undefined, ids) },
       "separator",
-      { label: "Delete", icon: I.ICON_TRASH, hint: "Del", danger: true, run: () => trashWithUndo(ids) },
+      { label: tr("Delete"), icon: I.ICON_TRASH, hint: "Del", danger: true, run: () => trashWithUndo(ids) },
     ],
     x,
     y,
@@ -1691,7 +1695,7 @@ function openAddDialog(folderId: string | null = currentFolderId(), url = "", ti
   addBookmarkDialog(
     folderId,
     (n) => {
-      toast("Bookmark saved", { label: "Undo", run: () => undo() });
+      toast(tr("Bookmark saved"), { label: tr("Undo"), run: () => undo() });
       const parent = findById(state.lib.forest, n.id)?.parentNode;
       const inView = items.some((i) => i.node.id === n.id) || (state.view.kind === "collection" && parent?.id === state.view.id) || state.view.kind === "all";
       if (inView && !phoneLayout()) requestAnimationFrame(() => focusItem(n.id));
@@ -1786,8 +1790,8 @@ function bindSidebar(): void {
       e.preventDefault();
       showMenu(
         [
-          { label: "Edit search", icon: I.ICON_SEARCH, run: () => searchFor(state.lib.searches?.find((s) => s.id === search.dataset.search)?.query ?? "") },
-          { label: "Delete saved search", icon: I.ICON_TRASH, danger: true, run: () => deleteSearch(search.dataset.search!) },
+          { label: tr("Edit search"), icon: I.ICON_SEARCH, run: () => searchFor(state.lib.searches?.find((s) => s.id === search.dataset.search)?.query ?? "") },
+          { label: tr("Delete saved search"), icon: I.ICON_TRASH, danger: true, run: () => deleteSearch(search.dataset.search!) },
         ],
         e.clientX,
         e.clientY,
@@ -1800,10 +1804,10 @@ function bindSidebar(): void {
       showTagMenu(tag.dataset.tag!, e.clientX, e.clientY);
     } else if (smart?.dataset.view === "trash") {
       e.preventDefault();
-      showMenu([{ label: "Empty trash", icon: I.ICON_TRASH, danger: true, disabled: !state.lib.trash.length, run: () => emptyTrash() }], e.clientX, e.clientY);
+      showMenu([{ label: tr("Empty trash"), icon: I.ICON_TRASH, danger: true, disabled: !state.lib.trash.length, run: () => emptyTrash() }], e.clientX, e.clientY);
     } else {
       e.preventDefault();
-      showMenu([{ label: "New collection", icon: I.ICON_PLUS, run: () => void newCollection(null) }], e.clientX, e.clientY);
+      showMenu([{ label: tr("New collection"), icon: I.ICON_PLUS, run: () => void newCollection(null) }], e.clientX, e.clientY);
     }
   });
   side.addEventListener("mousedown", () => (treeKeys = false));
@@ -1941,9 +1945,9 @@ function bindItems(): void {
     else
       showMenu(
         [
-          { label: "Add bookmark", icon: I.ICON_PLUS, hint: "Ctrl+N", run: () => openAddDialog() },
-          { label: "New collection", icon: I.ICON_FOLDER, run: () => void newCollection(currentFolderId()) },
-          { label: "Select all", hint: "Ctrl+A", run: () => selectAll() },
+          { label: tr("Add bookmark"), icon: I.ICON_PLUS, hint: "Ctrl+N", run: () => openAddDialog() },
+          { label: tr("New collection"), icon: I.ICON_FOLDER, run: () => void newCollection(currentFolderId()) },
+          { label: tr("Select all"), hint: "Ctrl+A", run: () => selectAll() },
         ],
         e.clientX,
         e.clientY,
@@ -2053,7 +2057,7 @@ function bindDragAndDrop(): void {
       pending = null;
       document.body.classList.add("is-dragging");
       const first = getNode(dragging.ids[0]);
-      ghost = h("div.drag-ghost", { textContent: dragging.ids.length > 1 ? `${dragging.ids.length} items` : first?.title ?? "" });
+      ghost = h("div.drag-ghost", { textContent: dragging.ids.length > 1 ? trn(dragging.ids.length, "{0} item", "{0} items") : first?.title ?? "" });
       document.body.append(ghost);
     }
     e.preventDefault();
@@ -2098,7 +2102,7 @@ function bindDragAndDrop(): void {
         break;
       case "tag":
         addTagsTo(ids, [target.tag]);
-        toast(`Tagged #${target.tag}`, { label: "Undo", run: () => undo() });
+        toast(tr("Tagged #{0}", target.tag), { label: tr("Undo"), run: () => undo() });
         break;
     }
   });
@@ -2173,7 +2177,7 @@ function bindToolbar(): void {
   });
   $("#btn-search-help").addEventListener("click", (e) => {
     showMenuAt(e.currentTarget as HTMLElement, [
-      { heading: "Search syntax — click to insert" },
+      { heading: tr("Search syntax — click to insert") },
       ...SEARCH_HELP.map(([syntax, desc]) => ({
         label: syntax,
         hint: desc,
@@ -2191,10 +2195,10 @@ function bindToolbar(): void {
   const on = (id: string, fn: (e: MouseEvent) => void) => $(id).addEventListener("click", fn);
   on("#btn-add", (e) =>
     showMenuAt(e.currentTarget as HTMLElement, [
-      { label: "Add bookmark…", icon: I.ICON_LINK, hint: "Ctrl+N", run: () => openAddDialog() },
-      { label: "New collection…", icon: I.ICON_FOLDER, hint: "Ctrl+Shift+N", run: () => void newCollection(currentFolderId()) },
-      { label: "Add files…", icon: I.ICON_IMPORT, run: () => void addFiles(currentFolderId()), disabled: !isTauri() },
-      { label: "Paste links from clipboard", icon: I.ICON_COPY, hint: "Ctrl+V", run: () => void pasteLinks() },
+      { label: tr("Add bookmark…"), icon: I.ICON_LINK, hint: "Ctrl+N", run: () => openAddDialog() },
+      { label: tr("New collection…"), icon: I.ICON_FOLDER, hint: "Ctrl+Shift+N", run: () => void newCollection(currentFolderId()) },
+      { label: tr("Add files…"), icon: I.ICON_IMPORT, run: () => void addFiles(currentFolderId()), disabled: !isTauri() },
+      { label: tr("Paste links from clipboard"), icon: I.ICON_COPY, hint: "Ctrl+V", run: () => void pasteLinks() },
     ]),
   );
   on("#btn-menu", () => openDrawer(true));
@@ -2204,35 +2208,35 @@ function bindToolbar(): void {
   on("#btn-more", (e) => {
     const more = e.currentTarget as HTMLElement;
     showMenuAt(more, [
-      { label: canUndo() ? `Undo ${undoLabel()}` : "Undo", icon: I.ICON_UNDO, disabled: !canUndo(), run: () => doUndo() },
-      { label: canRedo() ? `Redo ${redoLabel()}` : "Redo", icon: I.ICON_REDO, disabled: !canRedo(), run: () => doRedo() },
+      { label: canUndo() ? tr("Undo {0}", undoLabel()) : tr("Undo"), icon: I.ICON_UNDO, disabled: !canUndo(), run: () => doUndo() },
+      { label: canRedo() ? tr("Redo {0}", redoLabel()) : tr("Redo"), icon: I.ICON_REDO, disabled: !canRedo(), run: () => doRedo() },
       "separator",
-      { label: "Import bookmarks…", icon: I.ICON_IMPORT, run: () => void importFromFile() },
-      { label: "Export library…", icon: I.ICON_EXPORT, run: () => exportDialog() },
-      { label: "Tools…", icon: I.ICON_TOOLS, run: () => showMenuAt(more, toolsMenu()) },
+      { label: tr("Import bookmarks…"), icon: I.ICON_IMPORT, run: () => void importFromFile() },
+      { label: tr("Export library…"), icon: I.ICON_EXPORT, run: () => exportDialog() },
+      { label: tr("Tools…"), icon: I.ICON_TOOLS, run: () => showMenuAt(more, toolsMenu()) },
       "separator",
-      { label: "Settings", icon: I.ICON_SETTINGS, run: () => void settingsDialog(appearanceHooks) },
-      { label: "Take the tour", icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
-      { label: "Project on GitHub", icon: I.ICON_OPEN, run: () => void openLink("https://github.com/VanguardArts/Leaflet") },
+      { label: tr("Settings"), icon: I.ICON_SETTINGS, run: () => void settingsDialog(appearanceHooks) },
+      { label: tr("Take the tour"), icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
+      { label: tr("Project on GitHub"), icon: I.ICON_OPEN, run: () => void openLink("https://github.com/VanguardArts/Leaflet") },
     ]);
   });
   on("#btn-undo", () => doUndo());
   on("#btn-redo", () => doRedo());
   on("#btn-import", (e) =>
     showMenuAt(e.currentTarget as HTMLElement, [
-      { label: "Import file into a new collection…", icon: I.ICON_IMPORT, hint: "Ctrl+I", run: () => void importFromFile() },
-      { label: "Open & link a bookmarks.html…", icon: I.ICON_FOLDER_OPEN, hint: "Ctrl+O", run: () => void openAndLinkFile() },
-      { heading: "Reads browser exports, Raindrop, Pocket, Pinboard, Instapaper, Readwise Reader, Evernote, Toby, and most CSV, JSON and text lists" },
+      { label: tr("Import file into a new collection…"), icon: I.ICON_IMPORT, hint: "Ctrl+I", run: () => void importFromFile() },
+      { label: tr("Open & link a bookmarks.html…"), icon: I.ICON_FOLDER_OPEN, hint: "Ctrl+O", run: () => void openAndLinkFile() },
+      { heading: tr("Reads browser exports, Raindrop, Pocket, Pinboard, Instapaper, Readwise Reader, Evernote, Toby, and most CSV, JSON and text lists") },
     ]),
   );
   on("#btn-export", (e) =>
     showMenuAt(e.currentTarget as HTMLElement, [
-      { label: "Export library…", icon: I.ICON_EXPORT, hint: "Ctrl+E", run: () => exportDialog() },
-      { label: state.linkedFile ? "Save to linked file" : "Save as bookmarks.html…", icon: I.ICON_IMPORT, hint: "Ctrl+S", run: () => void saveToLinkedFile() },
+      { label: tr("Export library…"), icon: I.ICON_EXPORT, hint: "Ctrl+E", run: () => exportDialog() },
+      { label: state.linkedFile ? tr("Save to linked file") : tr("Save as bookmarks.html…"), icon: I.ICON_IMPORT, hint: "Ctrl+S", run: () => void saveToLinkedFile() },
       ...(state.linkedFile
         ? [
-            { label: "Save to a different file…", run: () => void saveToLinkedFile(true) },
-            { label: "Unlink file", run: () => ((state.linkedFile = null), localStorage.removeItem("leaflet.linkedFile"), notify()) },
+            { label: tr("Save to a different file…"), run: () => void saveToLinkedFile(true) },
+            { label: tr("Unlink file"), run: () => ((state.linkedFile = null), localStorage.removeItem("leaflet.linkedFile"), notify()) },
           ]
         : []),
     ]),
@@ -2244,9 +2248,9 @@ function bindToolbar(): void {
   on("#btn-settings", () => void settingsDialog(appearanceHooks));
   on("#btn-help", (e) =>
     showMenuAt(e.currentTarget as HTMLElement, [
-      { label: "Take the tour", icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
-      { label: "Keyboard shortcuts", icon: I.ICON_COMMAND, hint: "?", run: () => shortcutsDialog() },
-      { label: "Project on GitHub", icon: I.ICON_OPEN, run: () => void openLink("https://github.com/VanguardArts/Leaflet") },
+      { label: tr("Take the tour"), icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
+      { label: tr("Keyboard shortcuts"), icon: I.ICON_COMMAND, hint: "?", run: () => shortcutsDialog() },
+      { label: tr("Project on GitHub"), icon: I.ICON_OPEN, run: () => void openLink("https://github.com/VanguardArts/Leaflet") },
     ]),
   );
 }
@@ -2254,28 +2258,28 @@ function bindToolbar(): void {
 function toolsMenu(): MenuEntry[] {
   const allIds = () => allBookmarks(state.lib.forest).map((i) => i.node.id);
   return [
-    { label: "Fetch missing page details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(idsMissingMetadata(), false), disabled: !isTauri() },
-    { label: "Check all links", icon: I.ICON_BROKEN, run: () => void checkLinksFor(allIds()), disabled: !isTauri() },
+    { label: tr("Fetch missing page details"), icon: I.ICON_REFRESH, run: () => void refreshMetadata(idsMissingMetadata(), false), disabled: !isTauri() },
+    { label: tr("Check all links"), icon: I.ICON_BROKEN, run: () => void checkLinksFor(allIds()), disabled: !isTauri() },
     {
-      label: "Merge duplicate links",
+      label: tr("Merge duplicate links"),
       icon: I.ICON_DUPES,
       run: () => {
         const n = mergeDuplicates();
-        toast(n ? `Merged ${n} duplicate${n === 1 ? "" : "s"}` : "No duplicates found", n ? { label: "Undo", run: () => undo() } : undefined);
+        toast(n ? trn(n, "Merged {0} duplicate", "Merged {0} duplicates") : tr("No duplicates found"), n ? { label: tr("Undo"), run: () => undo() } : undefined);
       },
     },
-    { label: "Save copies of all pages", icon: I.ICON_READER, run: () => void archiveMany(idsWithoutCopy()), disabled: !isTauri() },
-    { label: "Find duplicates", icon: I.ICON_DUPES, run: () => setView({ kind: "duplicates" }) },
+    { label: tr("Save copies of all pages"), icon: I.ICON_READER, run: () => void archiveMany(idsWithoutCopy()), disabled: !isTauri() },
+    { label: tr("Find duplicates"), icon: I.ICON_DUPES, run: () => setView({ kind: "duplicates" }) },
     "separator",
-    { label: "Expand all collections", run: () => expandAll(true) },
-    { label: "Collapse all collections", run: () => expandAll(false) },
-    { label: "Sort all collections by name", icon: I.ICON_SORT, run: () => sortAllFolders() },
+    { label: tr("Expand all collections"), run: () => expandAll(true) },
+    { label: tr("Collapse all collections"), run: () => expandAll(false) },
+    { label: tr("Sort all collections by name"), icon: I.ICON_SORT, run: () => sortAllFolders() },
     {
-      label: "Delete empty collections",
+      label: tr("Delete empty collections"),
       icon: I.ICON_TRASH,
       run: () => {
         const n = trashEmptyFolders();
-        toast(n ? `Moved ${n} empty collection${n === 1 ? "" : "s"} to the trash` : "No empty collections", n ? { label: "Undo", run: () => undo() } : undefined);
+        toast(n ? trn(n, "Moved {0} empty collection to the trash", "Moved {0} empty collections to the trash") : tr("No empty collections"), n ? { label: tr("Undo"), run: () => undo() } : undefined);
       },
     },
   ];
@@ -2302,12 +2306,12 @@ function allFolders(): { node: Node; path: Node[] }[] {
 
 function doUndo(): void {
   const label = undo();
-  toast(label ? `Undid: ${label}` : "Nothing to undo", undefined, 2000);
+  toast(label ? tr("Undid: {0}", label) : tr("Nothing to undo"), undefined, 2000);
 }
 
 function doRedo(): void {
   const label = redo();
-  toast(label ? `Redid: ${label}` : "Nothing to redo", undefined, 2000);
+  toast(label ? tr("Redid: {0}", label) : tr("Nothing to redo"), undefined, 2000);
 }
 
 async function pasteLinks(): Promise<void> {
@@ -2315,9 +2319,9 @@ async function pasteLinks(): Promise<void> {
     const text = await navigator.clipboard.readText();
     const urls = text.split(/\s+/).filter(isWebUrl);
     if (urls.length) quickAddUrls(urls, currentFolderId());
-    else toast("No links on the clipboard");
+    else toast(tr("No links on the clipboard"));
   } catch {
-    toast("Clipboard unavailable — press Ctrl+V instead");
+    toast(tr("Clipboard unavailable — press Ctrl+V instead"));
   }
 }
 
@@ -2328,38 +2332,38 @@ async function pasteLinks(): Promise<void> {
 function openPalette(): void {
   commandPalette((q) => {
     const cmds: Command[] = [
-      { group: "Actions", label: "Add bookmark", icon: I.ICON_PLUS, hint: "Ctrl+N", run: () => openAddDialog() },
-      { group: "Actions", label: "New collection", icon: I.ICON_FOLDER, hint: "Ctrl+Shift+N", run: () => void newCollection(currentFolderId()) },
-      { group: "Actions", label: "Import bookmarks", icon: I.ICON_IMPORT, keywords: "html csv json pocket raindrop pinboard evernote instapaper toby omnivore", run: () => void importFromFile() },
-      { group: "Actions", label: "Export library", icon: I.ICON_EXPORT, keywords: "backup html csv markdown json", run: () => exportDialog() },
-      { group: "Actions", label: "Open & link bookmarks file", icon: I.ICON_FOLDER_OPEN, run: () => void openAndLinkFile() },
-      { group: "Actions", label: "Check all links", icon: I.ICON_BROKEN, keywords: "broken dead", run: () => void checkLinksFor(allBookmarks(state.lib.forest).map((i) => i.node.id)) },
-      { group: "Actions", label: "Fetch missing page details", icon: I.ICON_REFRESH, keywords: "metadata covers titles", run: () => void refreshMetadata(idsMissingMetadata(), false) },
-      { group: "Actions", label: "Save copies of all pages", icon: I.ICON_READER, keywords: "archive offline reader permanent", run: () => void archiveMany(idsWithoutCopy()) },
-      { group: "Actions", label: "Add files", icon: I.ICON_IMPORT, keywords: "pdf upload image book", run: () => void addFiles(currentFolderId()) },
-      { group: "Actions", label: "Get the browser extension", icon: I.ICON_OPEN, keywords: "chrome firefox edge brave connect", run: () => void openLink(EXTENSION_HELP) },
-      { group: "Actions", label: "Merge duplicate links", icon: I.ICON_DUPES, run: () => mergeDuplicates() },
-      { group: "Actions", label: `Switch to ${theme === "dark" ? "light" : "dark"} theme`, icon: theme === "dark" ? I.ICON_SUN : I.ICON_MOON, run: () => setTheme(theme === "dark" ? "light" : "dark") },
-      { group: "Actions", label: "Check for updates", icon: I.ICON_REFRESH, keywords: "upgrade version new release", run: () => void checkForUpdates() },
-      { group: "Actions", label: "Settings", icon: I.ICON_SETTINGS, hint: "Ctrl+,", run: () => void settingsDialog(appearanceHooks) },
-      { group: "Actions", label: "Keyboard shortcuts", icon: I.ICON_COMMAND, run: () => shortcutsDialog() },
-      { group: "Actions", label: "Take the tour", icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
-      ...LAYOUTS.map((l, i) => ({ group: "Layout", label: `${l.label} layout`, icon: l.icon, hint: String(i + 1), run: () => setLayout(l.id) })),
-      ...SMART_VIEWS.map((s) => ({ group: "Go to", label: s.label, icon: SMART_ICONS[s.kind], run: () => setView({ kind: s.kind }) })),
+      { group: tr("Actions"), label: tr("Add bookmark"), icon: I.ICON_PLUS, hint: "Ctrl+N", run: () => openAddDialog() },
+      { group: tr("Actions"), label: tr("New collection"), icon: I.ICON_FOLDER, hint: "Ctrl+Shift+N", run: () => void newCollection(currentFolderId()) },
+      { group: tr("Actions"), label: tr("Import bookmarks"), icon: I.ICON_IMPORT, keywords: "html csv json pocket raindrop pinboard evernote instapaper toby omnivore", run: () => void importFromFile() },
+      { group: tr("Actions"), label: tr("Export library"), icon: I.ICON_EXPORT, keywords: "backup html csv markdown json", run: () => exportDialog() },
+      { group: tr("Actions"), label: tr("Open & link bookmarks file"), icon: I.ICON_FOLDER_OPEN, run: () => void openAndLinkFile() },
+      { group: tr("Actions"), label: tr("Check all links"), icon: I.ICON_BROKEN, keywords: "broken dead", run: () => void checkLinksFor(allBookmarks(state.lib.forest).map((i) => i.node.id)) },
+      { group: tr("Actions"), label: tr("Fetch missing page details"), icon: I.ICON_REFRESH, keywords: "metadata covers titles", run: () => void refreshMetadata(idsMissingMetadata(), false) },
+      { group: tr("Actions"), label: tr("Save copies of all pages"), icon: I.ICON_READER, keywords: "archive offline reader permanent", run: () => void archiveMany(idsWithoutCopy()) },
+      { group: tr("Actions"), label: tr("Add files"), icon: I.ICON_IMPORT, keywords: "pdf upload image book", run: () => void addFiles(currentFolderId()) },
+      { group: tr("Actions"), label: tr("Get the browser extension"), icon: I.ICON_OPEN, keywords: "chrome firefox edge brave connect", run: () => void openLink(EXTENSION_HELP) },
+      { group: tr("Actions"), label: tr("Merge duplicate links"), icon: I.ICON_DUPES, run: () => mergeDuplicates() },
+      { group: tr("Actions"), label: theme === "dark" ? tr("Switch to light theme") : tr("Switch to dark theme"), icon: theme === "dark" ? I.ICON_SUN : I.ICON_MOON, run: () => setTheme(theme === "dark" ? "light" : "dark") },
+      { group: tr("Actions"), label: tr("Check for updates"), icon: I.ICON_REFRESH, keywords: "upgrade version new release", run: () => void checkForUpdates() },
+      { group: tr("Actions"), label: tr("Settings"), icon: I.ICON_SETTINGS, hint: "Ctrl+,", run: () => void settingsDialog(appearanceHooks) },
+      { group: tr("Actions"), label: tr("Keyboard shortcuts"), icon: I.ICON_COMMAND, run: () => shortcutsDialog() },
+      { group: tr("Actions"), label: tr("Take the tour"), icon: I.ICON_LEAF, run: () => showTutorial(tutorialHooks()) },
+      ...LAYOUTS.map((l, i) => ({ group: tr("Layout"), label: tr("{0} layout", l.label), icon: l.icon, hint: String(i + 1), run: () => setLayout(l.id) })),
+      ...SMART_VIEWS.map((s) => ({ group: tr("Go to"), label: s.label, icon: SMART_ICONS[s.kind], run: () => setView({ kind: s.kind }) })),
       ...allFolders().map(({ node, path }) => ({
-        group: "Collections",
+        group: tr("Collections"),
         label: [...path.map((p) => p.title), node.title].join(" / "),
         icon: I.ICON_FOLDER,
         run: () => setView({ kind: "collection", id: node.id }),
       })),
-      ...[...tagsNow()].map(([t, c]) => ({ group: "Tags", label: `#${t}`, icon: I.ICON_TAG, hint: String(c), run: () => setView({ kind: "tag", tag: t }) })),
+      ...[...tagsNow()].map(([t, c]) => ({ group: tr("Tags"), label: `#${t}`, icon: I.ICON_TAG, hint: String(c), run: () => setView({ kind: "tag", tag: t }) })),
     ];
     if (q.length >= 2) {
       const hits = allBookmarks(state.lib.forest)
         .filter((i) => i.node.title.toLowerCase().includes(q) || i.node.url.toLowerCase().includes(q))
         .slice(0, 25);
       for (const { node } of hits) {
-        cmds.push({ group: "Bookmarks", label: node.title, keywords: node.url, icon: I.ICON_LINK, hint: domainOf(node.url), run: () => revealInCollection(node.id) });
+        cmds.push({ group: tr("Bookmarks"), label: node.title, keywords: node.url, icon: I.ICON_LINK, hint: domainOf(node.url), run: () => revealInCollection(node.id) });
       }
     }
     return cmds;
@@ -2507,7 +2511,7 @@ function tutorialHooks(): TutorialHooks {
     loadSample: () => {
       const parsed = parseNetscape(defaultBookmarksHtml);
       if (!parsed.length) return;
-      importForest(parsed, "replace", "sample bookmarks");
+      importForest(parsed, "replace", tr("sample bookmarks"));
       notify();
     },
     startEmpty: () => notify(),
@@ -2560,7 +2564,7 @@ async function init(): Promise<void> {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) void persistNow();
   });
-  const fitSearch = () => ($<HTMLInputElement>("#search").placeholder = phoneLayout() ? "Search" : "Search…  (#tag, site:, type:, is:favorite)");
+  const fitSearch = () => ($<HTMLInputElement>("#search").placeholder = phoneLayout() ? tr("Search") : tr("Search…  (#tag, site:, type:, is:favorite)"));
   fitSearch();
   onLayoutChange(() => {
     openDrawer(false);
@@ -2570,7 +2574,7 @@ async function init(): Promise<void> {
   initPhone({
     back: goBack,
     add: (url, title) => openAddDialog(currentFolderId(), url, title),
-    noLink: () => toast("There is no link in what you shared."),
+    noLink: () => toast(tr("There is no link in what you shared.")),
   });
   initUpdates();
   setContentSearchHook(searchPages);

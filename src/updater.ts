@@ -11,12 +11,13 @@
 // tauri.conf.json before installing. The logic here takes its side effects as
 // parameters so it can be tested without Tauri.
 
+import { tr } from "./i18n";
 export type UpdateMode = "auto" | "manual" | "off";
 
 export const UPDATE_MODES: { id: UpdateMode; label: string; description: string }[] = [
-  { id: "auto", label: "Automatic", description: "Checks GitHub in the background, downloads new versions, and restarts to install them when you're not using Leaflet." },
-  { id: "manual", label: "Manual", description: "Only checks when you press the button below." },
-  { id: "off", label: "Off", description: "Never checks for updates." },
+  { id: "auto", label: tr("Automatic"), description: tr("Checks GitHub in the background, downloads new versions, and restarts to install them when you're not using Leaflet.") },
+  { id: "manual", label: tr("Manual"), description: tr("Only checks when you press the button below.") },
+  { id: "off", label: tr("Off"), description: tr("Never checks for updates.") },
 ];
 
 export type UpdatePhase = "idle" | "checking" | "available" | "downloading" | "ready" | "installing";
@@ -99,7 +100,7 @@ export function createUpdater(deps: UpdaterDeps) {
     } catch (e) {
       failedVersion = update.version;
       set({ phase: "available" });
-      deps.message(`Couldn't download the update: ${reason(e)}`);
+      deps.message(tr("Couldn't download the update: {0}", reason(e)));
       return false;
     }
   }
@@ -115,7 +116,7 @@ export function createUpdater(deps: UpdaterDeps) {
     } catch (e) {
       failedVersion = update.version;
       set({ phase: "ready" });
-      deps.message(`Couldn't install the update: ${reason(e)}`);
+      deps.message(tr("Couldn't install the update: {0}", reason(e)));
     }
   }
 
@@ -135,11 +136,11 @@ export function createUpdater(deps: UpdaterDeps) {
       } else {
         handle = null;
         set(IDLE);
-        if (byUser) deps.message("Leaflet is up to date.");
+        if (byUser) deps.message(tr("Leaflet is up to date."));
       }
     } catch (e) {
       set(before);
-      if (byUser) deps.message(`Couldn't check for updates: ${reason(e)}`);
+      if (byUser) deps.message(tr("Couldn't check for updates: {0}", reason(e)));
       else console.warn("background update check failed:", e);
     }
     // The mode may have changed while the check was running.

@@ -1,6 +1,7 @@
 // Leaflet — small UI primitives: element builder, toasts, modals, menus.
 
 import { ICON_X } from "./icons";
+import { language, locale, tr } from "./i18n";
 
 export function esc(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -63,19 +64,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 
 export function formatDate(secs?: number): string {
   if (!secs) return "—";
-  return new Date(secs * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return new Date(secs * 1000).toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric" });
 }
 
 export function formatDateTime(secs?: number): string {
   if (!secs) return "—";
-  return new Date(secs * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return new Date(secs * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function relativeTime(secs?: number): string {
   if (!secs) return "";
   const diff = Date.now() / 1000 - secs;
-  if (diff < 60) return "just now";
-  const units: [number, string][] = [
+  if (diff < 60) return tr("just now");
+  const units: [number, Intl.RelativeTimeFormatUnit][] = [
     [60, "minute"],
     [3600, "hour"],
     [86400, "day"],
@@ -86,7 +87,7 @@ export function relativeTime(secs?: number): string {
   let unit = units[0];
   for (const u of units) if (diff >= u[0]) unit = u;
   const n = Math.floor(diff / unit[0]);
-  return `${n} ${unit[1]}${n === 1 ? "" : "s"} ago`;
+  return new Intl.RelativeTimeFormat(language()).format(-n, unit[1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -142,7 +143,7 @@ export function openModal(title: string, opts: { wide?: boolean; onClose?: () =>
   const card = h("div.modal", { class: [opts.wide ? "wide" : "", opts.className ?? ""].filter(Boolean).join(" ") || undefined });
   const body = h("div.modal-body");
   const footer = h("div.modal-footer");
-  const closeBtn = h("button.icon-only", { type: "button", title: "Close", "aria-label": "Close", html: ICON_X });
+  const closeBtn = h("button.icon-only", { type: "button", title: tr("Close"), "aria-label": tr("Close"), html: ICON_X });
   card.append(h("div.modal-header", {}, h("h2", { textContent: title }), closeBtn), body, footer);
   backdrop.appendChild(card);
   const previouslyFocused = document.activeElement as HTMLElement | null;
@@ -186,13 +187,13 @@ export function confirmDialog(
     const ok = h("button.btn", {
       type: "button",
       class: opts.danger ? "danger" : "primary",
-      textContent: opts.confirm ?? "OK",
+      textContent: opts.confirm ?? tr("OK"),
       onclick: () => {
         result = true;
         m.close();
       },
     });
-    m.footer.append(h("button.btn.secondary", { type: "button", textContent: "Cancel", onclick: () => m.close() }), ok);
+    m.footer.append(h("button.btn.secondary", { type: "button", textContent: tr("Cancel"), onclick: () => m.close() }), ok);
     ok.focus();
   });
 }
@@ -223,8 +224,8 @@ export function promptDialog(
     });
     m.body.append(form);
     m.footer.append(
-      h("button.btn.secondary", { type: "button", textContent: "Cancel", onclick: () => m.close() }),
-      h("button.btn.primary", { type: "button", textContent: opts.confirm ?? "OK", onclick: submit }),
+      h("button.btn.secondary", { type: "button", textContent: tr("Cancel"), onclick: () => m.close() }),
+      h("button.btn.primary", { type: "button", textContent: opts.confirm ?? tr("OK"), onclick: submit }),
     );
     input.focus();
     input.select();
@@ -278,7 +279,7 @@ export function showMenu(entries: MenuEntry[], x: number, y: number): void {
         h("span.menu-icon", { html: e.checked ? "✓" : e.icon ?? "" }),
         h("span.menu-label", { textContent: e.label }),
         e.hint ? h("span.menu-hint", { textContent: e.hint }) : null,
-        e.count ? h("span.menu-count", { textContent: e.count.toLocaleString() }) : null,
+        e.count ? h("span.menu-count", { textContent: e.count.toLocaleString(locale()) }) : null,
       );
       menu.append(btn);
     }

@@ -5,6 +5,7 @@ import type { ContentKind } from "./model";
 import { matchNode, parseQuery, tokenize } from "./search";
 import { detectKind, normalizeUrl } from "./urls";
 import type { Item } from "./views";
+import { locale, tr } from "./i18n";
 
 export interface Facet {
   /** What is added to the search. */
@@ -23,18 +24,18 @@ export interface Facets {
 
 export const MATCH_ANY = "match:or";
 
-const TYPES: Record<Exclude<ContentKind, "link">, string> = { article: "Articles", video: "Videos", image: "Images", document: "Documents", audio: "Audio" };
+const TYPES: Record<Exclude<ContentKind, "link">, string> = { article: tr("Articles"), video: tr("Videos"), image: tr("Images"), document: tr("Documents"), audio: tr("Audio") };
 const ATTRIBUTES: [string, string][] = [
-  ["is:favorite", "Favorites"],
-  ["is:noted", "With a note"],
-  ["is:highlighted", "With highlights"],
-  ["is:reminder", "With a reminder"],
-  ["is:archived", "With a saved copy"],
-  ["is:file", "Files"],
-  ["is:untagged", "Without tags"],
-  ["is:unvisited", "Never opened"],
-  ["is:broken", "Broken links"],
-  ["is:duplicate", "Duplicates"],
+  ["is:favorite", tr("Favorites")],
+  ["is:noted", tr("With a note")],
+  ["is:highlighted", tr("With highlights")],
+  ["is:reminder", tr("With a reminder")],
+  ["is:archived", tr("With a saved copy")],
+  ["is:file", tr("Files")],
+  ["is:untagged", tr("Without tags")],
+  ["is:unvisited", tr("Never opened")],
+  ["is:broken", tr("Broken links")],
+  ["is:duplicate", tr("Duplicates")],
 ];
 
 export const tagToken = (tag: string): string => (/[\s"]/.test(tag) ? `#"${tag.replace(/"/g, "")}"` : `#${tag}`);
@@ -77,7 +78,7 @@ export function facetsOf(items: Item[], query: string, duplicateKeys: Set<string
   const years = new Map<string, number>();
   for (const [m, n] of months) years.set(m.slice(0, 4), (years.get(m.slice(0, 4)) ?? 0) + n);
   const newest = (map: Map<string, number>) => [...map].sort((a, b) => b[0].localeCompare(a[0]));
-  const monthName = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
+  const monthName = new Intl.DateTimeFormat(locale(), { month: "long", year: "numeric", timeZone: "UTC" });
   return {
     types: Object.entries(TYPES).map(([k, label]) => facet(`type:${k}`, label, count.get(`type:${k}`) ?? 0)).filter(keep),
     attributes: ATTRIBUTES.map(([token, label]) => facet(token, label, count.get(token) ?? 0)).filter(keep),
@@ -87,7 +88,7 @@ export function facetsOf(items: Item[], query: string, duplicateKeys: Set<string
       .filter((f, i) => i < MAX_TAGS || f.active),
     dates: [
       ...newest(months).slice(0, MAX_MONTHS).map(([m, n]) => facet(`created:${m}`, monthName.format(new Date(`${m}-01T00:00:00Z`)), n)),
-      ...newest(years).map(([y, n]) => facet(`created:${y}`, `All of ${y}`, n)),
+      ...newest(years).map(([y, n]) => facet(`created:${y}`, tr("All of {0}", y), n)),
     ],
   };
 }

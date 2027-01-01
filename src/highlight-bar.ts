@@ -5,6 +5,9 @@ import { isAndroid } from "./backend";
 import { HIGHLIGHT_COLORS, type HighlightColor } from "./model";
 import { addHighlight } from "./store";
 import { h, promptDialog } from "./ui";
+import { tr } from "./i18n";
+
+export const COLOR_NAMES: Record<HighlightColor, string> = { yellow: tr("yellow"), green: tr("green"), blue: tr("blue"), pink: tr("pink"), purple: tr("purple") };
 
 /** Selected text, and the page of the document that it is on. */
 export interface Passage {
@@ -27,16 +30,16 @@ export function highlightBar(root: HTMLElement, scope: HTMLElement, id: string, 
     saved();
   };
   for (const c of HIGHLIGHT_COLORS) {
-    bar.append(h("button.hl-dot", { type: "button", class: `hl-${c}`, title: `Highlight in ${c}`, "aria-label": `Highlight in ${c}`, onmousedown: (e: Event) => e.preventDefault(), onclick: () => save(pending, c) }));
+    bar.append(h("button.hl-dot", { type: "button", class: `hl-${c}`, title: tr("Highlight: {0}", COLOR_NAMES[c]), "aria-label": tr("Highlight: {0}", COLOR_NAMES[c]), onmousedown: (e: Event) => e.preventDefault(), onclick: () => save(pending, c) }));
   }
   bar.append(
     h("button.btn.small.secondary", {
       type: "button",
-      textContent: "With note…",
+      textContent: tr("With note…"),
       onmousedown: (e: Event) => e.preventDefault(),
       onclick: async () => {
         const passages = pending;
-        const note = await promptDialog("Highlight with a note", "Note", "", { confirm: "Save" });
+        const note = await promptDialog(tr("Highlight with a note"), tr("Note"), "", { confirm: tr("Save") });
         if (note !== null) save(passages, "yellow", note);
       },
     }),

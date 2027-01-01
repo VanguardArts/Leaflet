@@ -1,6 +1,7 @@
 // Leaflet — bridge to native (Tauri) commands with graceful browser fallbacks.
 
 import { invoke } from "@tauri-apps/api/core";
+import { tr } from "./i18n";
 
 export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -125,7 +126,7 @@ export function extractMeta(html: string, baseUrl: string): PageMeta {
 
 /** Run a native command, which a plain browser doesn't have. */
 export async function native<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (!isTauri()) throw new Error("This needs the Leaflet app.");
+  if (!isTauri()) throw new Error(tr("This needs the Leaflet app."));
   return invoke<T>(command, args);
 }
 
@@ -133,13 +134,13 @@ export async function native<T>(command: string, args?: Record<string, unknown>)
 /** The link leads to something else, such as a PDF. */
 export class NotAPage extends Error {
   constructor(readonly kind: string) {
-    super("That link is not a web page");
+    super(tr("That link is not a web page"));
   }
 }
 
 export async function fetchFullPage(url: string): Promise<{ html: string; finalUrl: string }> {
   const page = await native<PageResponse>("fetch_page", { url, full: true });
-  if (page.status >= 400) throw new Error(`The site answered with error ${page.status}`);
+  if (page.status >= 400) throw new Error(tr("The site answered with error {0}", page.status));
   if (!page.body) throw new NotAPage(page.contentType);
   return { html: page.body, finalUrl: page.finalUrl || url };
 }
@@ -165,6 +166,6 @@ export interface LinkStatus {
 }
 
 export async function checkLinks(urls: string[]): Promise<LinkStatus[]> {
-  if (!isTauri()) throw new Error("Link checking needs the Leaflet app.");
+  if (!isTauri()) throw new Error(tr("Link checking needs the Leaflet app."));
   return invoke<LinkStatus[]>("check_links", { urls });
 }

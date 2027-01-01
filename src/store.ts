@@ -26,6 +26,7 @@ import { LS_LEGACY_HTML, loadLibraryText, saveLibraryText, writeBackup } from ".
 import { parseJson, reassignIds, serializeJson } from "./formats";
 import { parseNetscape } from "./parser";
 import type { UpdateMode } from "./updater";
+import { tr, trn } from "./i18n";
 
 export type Layout = "list" | "cards" | "headlines" | "moodboard";
 export type DropPosition = "before" | "inside" | "after";
@@ -55,6 +56,8 @@ export interface Settings {
   syncFolderName: string;
   /** Second place for the daily backup, or "". Desktop only. */
   backupFolder: string;
+  /** Language of the interface, or "" for the one of the system. */
+  language: string;
 }
 
 const SETTINGS_KEY = "leaflet.settings";
@@ -75,6 +78,7 @@ const DEFAULT_SETTINGS: Settings = {
   syncFolder: "",
   syncFolderName: "",
   backupFolder: "",
+  language: "",
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -402,7 +406,7 @@ export async function loadLibrary(): Promise<void> {
       return;
     }
     loadFailed = true;
-    state.saveError = "Your library file can't be read. Leaflet won't save over it. Restore a backup in Settings.";
+    state.saveError = tr("Your library file can't be read. Leaflet won't save over it. Restore a backup in Settings.");
     return;
   }
   try {
@@ -500,7 +504,7 @@ export function addBookmark(folderId: string | null, input: BookmarkInput, atTop
   if (input.highlights?.length) b.highlights = input.highlights;
   if (input.remindAt) b.remindAt = input.remindAt;
   if (input.file) b.file = input.file;
-  mutate("Add bookmark", (lib) => {
+  mutate(tr("Add bookmark"), (lib) => {
     const arr = folderChildren(lib, folderId);
     if (atTop) {
       // New bookmarks go above existing bookmarks but below sub-collections.
@@ -511,16 +515,16 @@ export function addBookmark(folderId: string | null, input: BookmarkInput, atTop
   return b;
 }
 
-export function addBookmarks(folderId: string | null, nodes: Node[], label = "Add bookmarks"): void {
+export function addBookmarks(folderId: string | null, nodes: Node[], label = tr("Add bookmarks")): void {
   if (!nodes.length) return;
   mutate(label, (lib) => {
     folderChildren(lib, folderId).push(...nodes);
   });
 }
 
-export function addFolder(parentId: string | null, title = "New collection"): Node {
+export function addFolder(parentId: string | null, title = tr("New collection")): Node {
   const f = makeFolder(title);
-  mutate("New collection", (lib) => {
+  mutate(tr("New collection"), (lib) => {
     const arr = folderChildren(lib, parentId);
     // Collections are listed before loose bookmarks.
     const firstBookmark = arr.findIndex((n) => n.type === "bookmark");
@@ -532,7 +536,7 @@ export function addFolder(parentId: string | null, title = "New collection"): No
 
 export type NodePatch = Partial<Pick<Node, "title" | "url" | "note" | "tags" | "favorite" | "excerpt" | "cover" | "icon" | "color" | "broken" | "checkedAt" | "lastVisit" | "emoji" | "highlights" | "remindAt" | "archivedAt" | "file">>;
 
-export function updateNode(id: string, patch: NodePatch, label = "Edit"): boolean {
+export function updateNode(id: string, patch: NodePatch, label = tr("Edit")): boolean {
   return mutate(label, () => {
     const node = getNode(id);
     if (!node) return false;
@@ -569,7 +573,7 @@ export function patchSilently(id: string, patch: NodePatch): void {
 /** Move nodes to the trash (remembering where they came from). */
 export function trashNodes(ids: string[]): number {
   let count = 0;
-  mutate(ids.length > 1 ? `Delete ${ids.length} items` : "Delete", (lib) => {
+  mutate(ids.length > 1 ? tr("Delete {0} items", ids.length) : tr("Delete"), (lib) => {
     for (const id of ids) {
       const found = findById(lib.forest, id);
       if (!found) continue;
@@ -586,7 +590,7 @@ export function trashNodes(ids: string[]): number {
 }
 
 export function restoreFromTrash(ids: string[]): void {
-  mutate("Restore", (lib) => {
+  mutate(tr("Restore"), (lib) => {
     const set = new Set(ids);
     const restoring = lib.trash.filter((t) => set.has(t.node.id));
     if (!restoring.length) return false;
@@ -597,7 +601,7 @@ export function restoreFromTrash(ids: string[]): void {
 }
 
 export function deleteForever(ids: string[]): void {
-  mutate("Delete permanently", (lib) => {
+  mutate(tr("Delete permanently"), (lib) => {
     const set = new Set(ids);
     const before = lib.trash.length;
     lib.trash = lib.trash.filter((t) => !set.has(t.node.id));
@@ -608,7 +612,7 @@ export function deleteForever(ids: string[]): void {
 }
 
 export function emptyTrash(): void {
-  mutate("Empty trash", (lib) => {
+  mutate(tr("Empty trash"), (lib) => {
     if (!lib.trash.length) return false;
     lib.trash = [];
   });
@@ -619,7 +623,7 @@ export function emptyTrash(): void {
 /** Move nodes into a folder (null = root), appended at the end (or `index`). */
 export function moveInto(ids: string[], folderId: string | null, index?: number): number {
   let moved = 0;
-  mutate(ids.length > 1 ? `Move ${ids.length} items` : "Move", (lib) => {
+  mutate(ids.length > 1 ? trn(ids.length, "Move {0} item", "Move {0} items") : tr("Move"), (lib) => {
     const target = folderId ? findById(lib.forest, folderId)?.node : null;
     if (folderId && (!target || target.type !== "folder")) return false;
     const nodes: Node[] = [];
@@ -642,7 +646,7 @@ export function moveInto(ids: string[], folderId: string | null, index?: number)
 
 /** Drag-and-drop placement relative to another node (tree semantics). */
 export function moveRelative(ids: string[], targetId: string, position: DropPosition): void {
-  mutate("Move", (lib) => {
+  mutate(tr("Move"), (lib) => {
     const nodes: Node[] = [];
     for (const id of ids) {
       if (id === targetId) continue;
@@ -667,7 +671,7 @@ export function moveRelative(ids: string[], targetId: string, position: DropPosi
 }
 
 export function setFavorite(ids: string[], value: boolean): void {
-  mutate(value ? "Add to favorites" : "Remove from favorites", () => {
+  mutate(value ? tr("Add to favorites") : tr("Remove from favorites"), () => {
     let any = false;
     for (const id of ids) {
       const n = getNode(id);
@@ -681,7 +685,7 @@ export function setFavorite(ids: string[], value: boolean): void {
 }
 
 export function addTagsTo(ids: string[], tags: string[]): void {
-  mutate("Add tags", () => {
+  mutate(tr("Add tags"), () => {
     let any = false;
     for (const id of ids) {
       const n = getNode(id);
@@ -698,7 +702,7 @@ export function addTagsTo(ids: string[], tags: string[]): void {
 }
 
 export function removeTagFrom(ids: string[], tag: string): void {
-  mutate("Remove tag", () => {
+  mutate(tr("Remove tag"), () => {
     let any = false;
     for (const id of ids) {
       const n = getNode(id);
@@ -716,7 +720,7 @@ export function renameTag(from: string, toRaw: string): void {
   const to = normalizeTag(toRaw);
   if (!to || to === from) return;
   const swap = (t: string) => (t === from ? to : t.startsWith(from + "/") ? to + t.slice(from.length) : t);
-  mutate(`Rename #${from}`, (lib) => {
+  mutate(tr("Rename #{0}", from), (lib) => {
     let any = false;
     walk(lib.forest, (n) => {
       if (!n.tags?.some((t) => swap(t) !== t)) return;
@@ -731,7 +735,7 @@ export function renameTag(from: string, toRaw: string): void {
 /** Delete a tag and its sub-tags from every bookmark. */
 export function deleteTag(tag: string): void {
   const gone = (t: string) => t === tag || t.startsWith(tag + "/");
-  mutate(`Delete #${tag}`, (lib) => {
+  mutate(tr("Delete #{0}", tag), (lib) => {
     let any = false;
     walk(lib.forest, (n) => {
       if (!n.tags?.some(gone)) return;
@@ -757,7 +761,7 @@ export function addHighlight(id: string, input: { text: string; color?: Highligh
   const hl: Highlight = { id: makeId(), text, color: input.color ?? "yellow", created: nowSeconds() };
   if (input.note?.trim()) hl.note = input.note.trim();
   if (input.page) hl.page = input.page;
-  updateNode(id, { highlights: [...(node.highlights ?? []), hl] }, "Save highlight");
+  updateNode(id, { highlights: [...(node.highlights ?? []), hl] }, tr("Save highlight"));
   return hl;
 }
 
@@ -768,21 +772,21 @@ export function updateHighlight(id: string, highlightId: string, patch: Partial<
     if (!y.note) delete y.note;
     return y;
   });
-  updateNode(id, { highlights: next }, "Edit highlight");
+  updateNode(id, { highlights: next }, tr("Edit highlight"));
 }
 
 export function removeHighlight(id: string, highlightId: string): void {
-  updateNode(id, { highlights: (getNode(id)?.highlights ?? []).filter((x) => x.id !== highlightId) }, "Delete highlight");
+  updateNode(id, { highlights: (getNode(id)?.highlights ?? []).filter((x) => x.id !== highlightId) }, tr("Delete highlight"));
 }
 
 export function saveSearch(name: string, query: string): void {
-  mutate("Save search", (lib) => {
+  mutate(tr("Save search"), (lib) => {
     lib.searches = [...(lib.searches ?? []).filter((s) => s.name !== name), { id: makeId(), name, query }];
   });
 }
 
 export function deleteSearch(id: string): void {
-  mutate("Delete saved search", (lib) => {
+  mutate(tr("Delete saved search"), (lib) => {
     if (!lib.searches?.some((s) => s.id === id)) return false;
     lib.searches = lib.searches.filter((s) => s.id !== id);
   });
@@ -804,7 +808,7 @@ export function adoptLibrary(lib: Library): void {
  */
 export function mergeDuplicates(): number {
   let removed = 0;
-  mutate("Merge duplicates", (lib) => {
+  mutate(tr("Merge duplicates"), (lib) => {
     const groups = new Map<string, { node: Node; parentId: string | null }[]>();
     const visit = (nodes: Node[], parentId: string | null) => {
       for (const n of nodes) {
@@ -841,7 +845,7 @@ export function mergeDuplicates(): number {
 
 /** Move everything in one collection into another and remove the first. */
 export function mergeFolder(fromId: string, intoId: string): boolean {
-  const done = mutate("Merge collections", (lib) => {
+  const done = mutate(tr("Merge collections"), (lib) => {
     const from = findById(lib.forest, fromId)?.node;
     const into = findById(lib.forest, intoId)?.node;
     if (!from || !into || from === into || from.type !== "folder" || into.type !== "folder" || containsNode(from, intoId)) return false;
@@ -856,7 +860,7 @@ export function mergeFolder(fromId: string, intoId: string): boolean {
 /** Trash collections that hold no bookmarks at any depth. Returns how many. */
 export function trashEmptyFolders(): number {
   let removed = 0;
-  mutate("Delete empty collections", (lib) => {
+  mutate(tr("Delete empty collections"), (lib) => {
     const visit = (nodes: Node[], parentId: string | null) => {
       for (const n of [...nodes]) {
         if (n.type !== "folder") continue;
@@ -878,7 +882,7 @@ export function trashEmptyFolders(): number {
 
 /** Sort collections by name at every level. Bookmarks keep their order. */
 export function sortAllFolders(): void {
-  mutate("Sort collections", (lib) => {
+  mutate(tr("Sort collections"), (lib) => {
     const visit = (nodes: Node[]) => {
       const folders = nodes.filter((n) => n.type === "folder").sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
       nodes.splice(0, nodes.length, ...folders, ...nodes.filter((n) => n.type !== "folder"));
@@ -890,7 +894,7 @@ export function sortAllFolders(): void {
 
 /** Sort a folder's direct children (collections first). */
 export function sortFolder(folderId: string | null, mode: "title" | "newest" | "domain"): void {
-  mutate("Sort collection", (lib) => {
+  mutate(tr("Sort collection"), (lib) => {
     const arr = folderChildren(lib, folderId);
     const key = (n: Node) => n.title.toLocaleLowerCase();
     arr.sort((a, b) => {
@@ -909,7 +913,7 @@ export function sortFolder(folderId: string | null, mode: "title" | "newest" | "
 export function importForest(forest: Node[], mode: "merge" | "replace" | "here", sourceName: string): void {
   reassignIds(forest, makeId);
   if (mode === "replace") {
-    mutate(`Open ${sourceName}`, (lib) => {
+    mutate(tr("Open {0}", sourceName), (lib) => {
       lib.forest = forest;
     });
     state.selection.clear();
@@ -919,12 +923,12 @@ export function importForest(forest: Node[], mode: "merge" | "replace" | "here",
     return;
   }
   if (mode === "here") {
-    addBookmarks(currentFolderId(), forest, `Import ${sourceName}`);
+    addBookmarks(currentFolderId(), forest, tr("Import {0}", sourceName));
     return;
   }
   const folder = makeFolder(sourceName);
   folder.children = forest;
-  mutate(`Import ${sourceName}`, (lib) => {
+  mutate(tr("Import {0}", sourceName), (lib) => {
     lib.forest.push(folder);
   });
   state.expanded.add(folder.id);

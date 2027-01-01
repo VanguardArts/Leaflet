@@ -2,6 +2,7 @@
 
 import { strFromU8, unzipSync } from "fflate";
 import { sanitize } from "./page-copy";
+import { tr } from "./i18n";
 
 const MAX_ENTRY = 50 * 1024 * 1024;
 /** Links between chapters become this address plus the chapter's number. */
@@ -56,15 +57,15 @@ export function openEpub(bytes: Uint8Array): Chapter[] {
   const files = unzipSync(bytes, { filter: (f) => f.originalSize < MAX_ENTRY && !/\.(ttf|otf|woff2?|mp3|mp4|m4a)$/i.test(f.name) });
   const text = (name: string): string => (files[name] ? strFromU8(files[name]) : "");
   const root = all(xml(text("META-INF/container.xml")), "rootfile")[0]?.getAttribute("full-path");
-  if (!root || !files[root]) throw new Error("this is not a complete EPUB file");
+  if (!root || !files[root]) throw new Error(tr("this is not a complete EPUB file"));
   const opf = xml(text(root));
   const items = all(opf, "item").map((i) => ({ id: i.getAttribute("id"), path: resolvePath(root, i.getAttribute("href") ?? ""), type: i.getAttribute("media-type") ?? "", properties: i.getAttribute("properties") ?? "" }));
   const spine = all(opf, "itemref")
     .map((r) => items.find((i) => i.id === r.getAttribute("idref"))?.path ?? "")
     .filter((p) => files[p]);
-  if (!spine.length) throw new Error("the book has no chapters");
+  if (!spine.length) throw new Error(tr("the book has no chapters"));
   const locked = new Set(all(xml(text("META-INF/encryption.xml") || "<x/>"), "CipherReference").map((r) => resolvePath("", r.getAttribute("URI") ?? "")));
-  if (spine.some((p) => locked.has(p))) throw new Error("the book is copy-protected");
+  if (spine.some((p) => locked.has(p))) throw new Error(tr("the book is copy-protected"));
 
   const titles = new Map<string, string>();
   const name = (path: string, label: string | null | undefined) => {
@@ -107,6 +108,6 @@ export function openEpub(bytes: Uint8Array): Chapter[] {
     const own = titles.get(path);
     part = own ? 1 : part + 1;
     last = own ?? last;
-    return { title: own ?? (last ? `${last} (${part})` : `Section ${i + 1}`), html: () => chapterHtml(path) };
+    return { title: own ?? (last ? `${last} (${part})` : tr("Section {0}", i + 1)), html: () => chapterHtml(path) };
   });
 }

@@ -9,11 +9,12 @@ import type { Node } from "./model";
 import { parseTags, tagCounts, walk } from "./model";
 import { dataDir, fetchMeta, isAndroid, isTauri, listBackups, readBackup } from "./backend";
 import { EXPORT_FORMATS, parseJson, type ExportFormat } from "./formats";
-import { addBookmark, findDuplicatesOf, replaceLibrary, saveSettings, state, notify } from "./store";
+import { addBookmark, findDuplicatesOf, replaceLibrary, saveSettings, state, notify, persistNow } from "./store";
 import { exportLibrary } from "./actions";
 import { ICON_FOLDER, ICON_SEARCH } from "./icons";
 import { esc, h, openModal, toast } from "./ui";
 import { domainOf, isWebUrl, withScheme } from "./urls";
+import { LANGUAGES, tr, trn } from "./i18n";
 
 // ---------------------------------------------------------------------------
 // Collection picker <select>
@@ -30,7 +31,7 @@ export function folderOptions(): { id: string; label: string; depth: number }[] 
 
 export function folderSelect(selected: string | null): HTMLSelectElement {
   const sel = h("select", { name: "folder" });
-  sel.append(h("option", { value: "", textContent: "Unsorted" }));
+  sel.append(h("option", { value: "", textContent: tr("Unsorted") }));
   walk(state.lib.forest, (n, path) => {
     if (n.type !== "folder") return;
     sel.append(h("option", { value: n.id, textContent: `${" ".repeat(path.length)}${n.title}` }));
@@ -48,11 +49,11 @@ function tagDatalist(id: string): HTMLDataListElement {
 // ---------------------------------------------------------------------------
 
 export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) => void, initialUrl = "", initialTitle = ""): void {
-  const m = openModal("Add bookmark", { wide: true });
+  const m = openModal(tr("Add bookmark"), { wide: true });
   const url = h("input", { type: "url", placeholder: "https://example.com", value: initialUrl, spellcheck: false, autocomplete: "off" });
-  const title = h("input", { type: "text", placeholder: "Title (fetched automatically)", value: initialTitle, spellcheck: false });
-  const note = h("textarea", { rows: 3, placeholder: "Note (optional)" });
-  const tags = h("input", { type: "text", placeholder: "comma, separated, tags", spellcheck: false, list: "add-tags-dl" });
+  const title = h("input", { type: "text", placeholder: tr("Title (fetched automatically)"), value: initialTitle, spellcheck: false });
+  const note = h("textarea", { rows: 3, placeholder: tr("Note (optional)") });
+  const tags = h("input", { type: "text", placeholder: tr("comma, separated, tags"), spellcheck: false, list: "add-tags-dl" });
   const folder = folderSelect(folderId);
   const fav = h("input", { type: "checkbox" });
   const status = h("div.add-status.muted");
@@ -82,8 +83,8 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
     const v = url.value.trim();
     const dupes = v ? findDuplicatesOf(withScheme(v)) : [];
     if (dupes.length) {
-      const where = dupes[0].path.map((p) => p.title).join(" / ") || "Unsorted";
-      status.innerHTML = `<span class="warn">Already saved</span> in <strong>${esc(where)}</strong>${dupes.length > 1 ? ` (+${dupes.length - 1} more)` : ""}.`;
+      const where = dupes[0].path.map((p) => p.title).join(" / ") || tr("Unsorted");
+      status.innerHTML = tr("<span class=\"warn\">Already saved</span> in <strong>{0}</strong>.", esc(where)) + (dupes.length > 1 ? ` +${dupes.length - 1}` : "");
     } else status.textContent = "";
   };
 
@@ -97,7 +98,7 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
     debounce = window.setTimeout(async () => {
       const seq = ++fetchSeq;
       preview.hidden = false;
-      preview.innerHTML = `<div class="muted">Fetching page details…</div>`;
+      preview.innerHTML = `<div class="muted">${tr("Fetching page details…")}</div>`;
       try {
         const data = await fetchMeta(v);
         if (seq !== fetchSeq) return;
@@ -115,7 +116,7 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
           ),
         );
       } catch {
-        if (seq === fetchSeq) preview.innerHTML = `<div class="muted">Couldn't fetch details — you can still save it.</div>`;
+        if (seq === fetchSeq) preview.innerHTML = `<div class="muted">${tr("Couldn't fetch details — you can still save it.")}</div>`;
       }
     }, 450);
   };
@@ -128,11 +129,11 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
     field("URL", url),
     preview,
     status,
-    field("Title", title),
-    h("div.grid-2", {}, field("Collection", folder), field("Tags", tags)),
+    field(tr("Title"), title),
+    h("div.grid-2", {}, field(tr("Collection"), folder), field(tr("Tags"), tags)),
     hints,
-    field("Note", note),
-    h("label.check", {}, fav, h("span", { textContent: "Add to favorites" })),
+    field(tr("Note"), note),
+    h("label.check", {}, fav, h("span", { textContent: tr("Add to favorites") })),
     tagDatalist("add-tags-dl"),
   );
   const submit = () => {
@@ -164,9 +165,9 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
   });
   m.body.append(form);
   m.footer.append(
-    h("span.muted.footer-hint.add-hint", { textContent: "Ctrl+Enter to save" }),
-    h("button.btn.secondary", { type: "button", textContent: "Cancel", onclick: () => m.close() }),
-    h("button.btn.primary", { type: "button", textContent: "Save bookmark", onclick: submit }),
+    h("span.muted.footer-hint.add-hint", { textContent: tr("Ctrl+Enter to save") }),
+    h("button.btn.secondary", { type: "button", textContent: tr("Cancel"), onclick: () => m.close() }),
+    h("button.btn.primary", { type: "button", textContent: tr("Save bookmark"), onclick: submit }),
   );
   // A shared link is ready to save: don't cover it with a keyboard.
   if (!initialUrl || !isAndroid()) url.focus();
@@ -178,20 +179,20 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
 // ---------------------------------------------------------------------------
 
 export function moveDialog(count: number, onPick: (folderId: string | null) => void): void {
-  pickCollection(`Move ${count} item${count === 1 ? "" : "s"}`, [{ id: "", label: "Unsorted", depth: 0 }, ...folderOptions()], onPick);
+  pickCollection(trn(count, "Move {0} item", "Move {0} items"), [{ id: "", label: tr("Unsorted"), depth: 0 }, ...folderOptions()], onPick);
 }
 
 export function mergeDialog(node: Node, onPick: (folderId: string) => void): void {
   const inside = new Set([node.id]);
   walk(node.children, (n) => void inside.add(n.id));
   const options = folderOptions().filter((o) => !inside.has(o.id));
-  if (!options.length) return toast("There is no other collection to merge it into.");
-  pickCollection(`Merge “${node.title}” into…`, options, (id) => id && onPick(id));
+  if (!options.length) return toast(tr("There is no other collection to merge it into."));
+  pickCollection(tr("Merge “{0}” into…", node.title), options, (id) => id && onPick(id));
 }
 
 function pickCollection(title: string, options: { id: string; label: string; depth: number }[], onPick: (folderId: string | null) => void): void {
   const m = openModal(title);
-  const filter = h("input", { type: "text", placeholder: "Find a collection…", spellcheck: false });
+  const filter = h("input", { type: "text", placeholder: tr("Find a collection…"), spellcheck: false });
   const list = h("div.pick-list", { role: "listbox" });
   let active = 0;
   let shown = options;
@@ -243,10 +244,10 @@ function pickCollection(title: string, options: { id: string; label: string; dep
 // ---------------------------------------------------------------------------
 
 export function exportDialog(folderId: string | null = null, folderTitle?: string, ids?: string[]): void {
-  const m = openModal(ids ? `Export ${ids.length} bookmark${ids.length === 1 ? "" : "s"}` : folderTitle ? `Export “${folderTitle}”` : "Export library");
+  const m = openModal(ids ? trn(ids.length, "Export {0} bookmark", "Export {0} bookmarks") : folderTitle ? tr("Export “{0}”", folderTitle) : tr("Export library"));
   let format: ExportFormat = "html";
   const notes = h("input", { type: "checkbox" });
-  const notesRow = h("label.check", { hidden: true }, notes, h("span", { textContent: "Include my notes and highlights" }));
+  const notesRow = h("label.check", { hidden: true }, notes, h("span", { textContent: tr("Include my notes and highlights") }));
   const list = h("div.radio-list");
   for (const f of EXPORT_FORMATS) {
     if ((folderId || ids) && f.id === "json") continue;
@@ -259,10 +260,10 @@ export function exportDialog(folderId: string | null = null, folderTitle?: strin
   }
   m.body.append(list, notesRow);
   m.footer.append(
-    h("button.btn.secondary", { type: "button", textContent: "Cancel", onclick: () => m.close() }),
+    h("button.btn.secondary", { type: "button", textContent: tr("Cancel"), onclick: () => m.close() }),
     h("button.btn.primary", {
       type: "button",
-      textContent: "Export",
+      textContent: tr("Export"),
       onclick: async () => {
         m.close();
         await exportLibrary(format, folderId, notes.checked, ids);
@@ -285,7 +286,7 @@ export interface AppearanceHooks {
 
 export async function settingsDialog(appearance: AppearanceHooks): Promise<void> {
   const updates = updateSettings();
-  const m = openModal("Settings", { wide: true, onClose: updates.dispose });
+  const m = openModal(tr("Settings"), { wide: true, onClose: updates.dispose });
   const s = state.settings;
   const toggle = (label: string, desc: string, key: "remoteImages" | "autoFetch" | "autoSyncFile" | "confirmFolderDelete" | "autoArchive" | "autoExact") => {
     const input = h("input", { type: "checkbox", checked: s[key] });
@@ -298,7 +299,7 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
   };
 
   // Appearance
-  const themeSel = h("select", {}, h("option", { value: "dark", textContent: "Dark" }), h("option", { value: "light", textContent: "Light" }));
+  const themeSel = h("select", {}, h("option", { value: "dark", textContent: tr("Dark") }), h("option", { value: "light", textContent: tr("Light") }));
   themeSel.value = appearance.theme();
   themeSel.addEventListener("change", () => appearance.setTheme(themeSel.value as "light" | "dark"));
   const swatches = h("div.palette-grid");
@@ -317,7 +318,17 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
   };
   drawSwatches();
 
-  const trashDays = h("select", {}, ...[7, 30, 90, 365, 0].map((d) => h("option", { value: String(d), textContent: d ? `${d} days` : "Never" })));
+  const languageSel = h("select", {}, h("option", { value: "", textContent: tr("Same as the system") }), ...Object.entries(LANGUAGES).map(([id, name]) => h("option", { value: id, lang: id, textContent: name })));
+  languageSel.value = s.language;
+  languageSel.addEventListener("change", async () => {
+    s.language = languageSel.value;
+    saveSettings();
+    // The texts are read while the app loads.
+    await persistNow();
+    location.reload();
+  });
+
+  const trashDays = h("select", {}, ...[7, 30, 90, 365, 0].map((d) => h("option", { value: String(d), textContent: d ? tr("{0} days", d) : tr("Never") })));
   trashDays.value = String(s.trashDays);
   trashDays.addEventListener("change", () => {
     s.trashDays = Number(trashDays.value);
@@ -325,17 +336,18 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
   });
 
   m.body.append(
-    h("h3.settings-h", { textContent: "Appearance" }),
-    h("div.grid-2", {}, h("label.field", {}, h("span.field-label", { textContent: "Theme" }), themeSel), h("div.field", {}, h("span.field-label", { textContent: "Accent" }), swatches)),
-    h("h3.settings-h", { textContent: "Privacy & network" }),
-    toggle("Show favicons & cover images", "Loads images directly from each bookmarked site. Turn off for a fully offline UI.", "remoteImages"),
-    toggle("Fetch page details when adding", "Grabs the title, description and preview image of new links.", "autoFetch"),
-    toggle("Save a readable copy of new bookmarks", "Keeps the page readable and searchable on this device even if the site disappears.", "autoArchive"),
-    toggle("Also keep an exact copy", "Keeps the page's own layout, images and fonts. Often 1 to 20 MB for each page.", "autoExact"),
-    h("h3.settings-h", { textContent: "Library" }),
-    ...(isAndroid() ? [] : [toggle("Keep the linked bookmarks file in sync", "When a Netscape HTML file is linked (File → Open & link), write every change back to it.", "autoSyncFile")]),
-    toggle("Confirm before deleting a collection", "Deleted items always go to the trash first.", "confirmFolderDelete"),
-    h("label.field.inline", {}, h("span.field-label", { textContent: "Empty trash items older than" }), trashDays),
+    h("h3.settings-h", { textContent: tr("Appearance") }),
+    h("div.grid-2", {}, h("label.field", {}, h("span.field-label", { textContent: tr("Theme") }), themeSel), h("div.field", {}, h("span.field-label", { textContent: tr("Accent") }), swatches)),
+    h("label.field", { style: "margin-top: 12px" }, h("span.field-label", { textContent: tr("Language") }), languageSel),
+    h("h3.settings-h", { textContent: tr("Privacy & network") }),
+    toggle(tr("Show favicons & cover images"), tr("Loads images directly from each bookmarked site. Turn off for a fully offline UI."), "remoteImages"),
+    toggle(tr("Fetch page details when adding"), tr("Grabs the title, description and preview image of new links."), "autoFetch"),
+    toggle(tr("Save a readable copy of new bookmarks"), tr("Keeps the page readable and searchable on this device even if the site disappears."), "autoArchive"),
+    toggle(tr("Also keep an exact copy"), tr("Keeps the page's own layout, images and fonts. Often 1 to 20 MB for each page."), "autoExact"),
+    h("h3.settings-h", { textContent: tr("Library") }),
+    ...(isAndroid() ? [] : [toggle(tr("Keep the linked bookmarks file in sync"), tr("When a Netscape HTML file is linked (File → Open & link), write every change back to it."), "autoSyncFile")]),
+    toggle(tr("Confirm before deleting a collection"), tr("Deleted items always go to the trash first."), "confirmFolderDelete"),
+    h("label.field.inline", {}, h("span.field-label", { textContent: tr("Empty trash items older than") }), trashDays),
     ...extensionSettings(),
     ...tokenSettings(),
     ...syncSettings(),
@@ -343,7 +355,7 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
   );
 
   if (state.linkedFile) {
-    m.body.append(h("p.muted", { textContent: `Linked file: ${state.linkedFile}` }));
+    m.body.append(h("p.muted", { textContent: tr("Linked file: {0}", state.linkedFile) }));
   }
 
   if (isTauri()) {
@@ -352,26 +364,26 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
     const sel = h("select", {}, ...backups.map((b) => h("option", { value: b, textContent: b.replace(/^library-|\.json$/g, "") })));
     const restore = h("button.btn.secondary", {
       type: "button",
-      textContent: "Restore…",
+      textContent: tr("Restore…"),
       disabled: !backups.length,
       onclick: async () => {
         const text = await readBackup(sel.value);
         const lib = parseJson(text);
-        if (!lib) return toast("That backup couldn't be read.");
-        replaceLibrary(lib, `Restore backup ${sel.value}`);
+        if (!lib) return toast(tr("That backup couldn't be read."));
+        replaceLibrary(lib, tr("Restore backup {0}", sel.value));
         m.close();
-        toast("Backup restored — Undo is available if this wasn't what you wanted.");
+        toast(tr("Backup restored — Undo is available if this wasn't what you wanted."));
       },
     });
     m.body.append(
-      h("h3.settings-h", { textContent: "Backups" }),
-      h("p.muted", { textContent: `Leaflet keeps a daily snapshot of your library (last 14 days)${dir && !isAndroid() ? ` in ${dir}` : ""}.` }),
-      backups.length ? h("div.row-inline", {}, sel, restore) : h("p.muted", { textContent: "No backups yet." }),
+      h("h3.settings-h", { textContent: tr("Backups") }),
+      h("p.muted", { textContent: dir && !isAndroid() ? tr("Leaflet keeps a daily snapshot of your library (last 14 days) in {0}.", dir) : tr("Leaflet keeps a daily snapshot of your library (last 14 days).") }),
+      backups.length ? h("div.row-inline", {}, sel, restore) : h("p.muted", { textContent: tr("No backups yet.") }),
       ...backupFolderSettings(),
-      h("div.row-inline", {}, h("button.btn.secondary", { type: "button", textContent: "Clean up storage", title: "Delete saved pages and files that belong to bookmarks you deleted for good", onclick: () => void pruneStorage() })),
+      h("div.row-inline", {}, h("button.btn.secondary", { type: "button", textContent: tr("Clean up storage"), title: tr("Delete saved pages and files that belong to bookmarks you deleted for good"), onclick: () => void pruneStorage() })),
     );
   }
-  m.footer.append(h("button.btn.primary", { type: "button", textContent: "Done", onclick: () => m.close() }));
+  m.footer.append(h("button.btn.primary", { type: "button", textContent: tr("Done"), onclick: () => m.close() }));
 }
 
 // ---------------------------------------------------------------------------
@@ -405,8 +417,8 @@ function fuzzyScore(text: string, q: string): number {
 }
 
 export function commandPalette(getCommands: (q: string) => Command[]): void {
-  const m = openModal("Command palette", { className: "palette-modal" });
-  const input = h("input.palette-input", { type: "text", placeholder: "Type a command, collection, tag or bookmark…", spellcheck: false });
+  const m = openModal(tr("Command palette"), { className: "palette-modal" });
+  const input = h("input.palette-input", { type: "text", placeholder: tr("Type a command, collection, tag or bookmark…"), spellcheck: false });
   const list = h("div.pick-list.palette-list", { role: "listbox" });
   let active = 0;
   let shown: Command[] = [];
@@ -439,7 +451,7 @@ export function commandPalette(getCommands: (q: string) => Command[]): void {
         ),
       );
     });
-    if (!shown.length) list.append(h("div.muted.pick-empty", { textContent: "No matches" }));
+    if (!shown.length) list.append(h("div.muted.pick-empty", { textContent: tr("No matches") }));
     list.querySelector(".active")?.scrollIntoView({ block: "nearest" });
   };
   const setActive = (i: number) => {
@@ -476,33 +488,33 @@ export function commandPalette(getCommands: (q: string) => Command[]): void {
 // ---------------------------------------------------------------------------
 
 const SHORTCUTS: [string, string][] = [
-  ["Ctrl+K", "Command palette"],
-  ["Ctrl+F or /", "Search"],
-  ["Ctrl+N", "Add bookmark"],
-  ["Ctrl+Shift+N", "New collection"],
-  ["Ctrl+V", "Paste links to save them"],
-  ["↑ ↓ / J K", "Move through bookmarks"],
-  ["Shift+↑ ↓", "Extend selection"],
-  ["Enter", "Open selected"],
-  ["Ctrl+A", "Select all"],
-  ["E / F2", "Edit title"],
-  ["F", "Toggle favorite"],
-  ["T", "Add tags"],
-  ["R", "Read the saved copy"],
-  ["M", "Move to collection"],
-  ["Delete", "Move to trash"],
-  ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"],
-  ["1 2 3 4", "List / cards / headlines / moodboard"],
-  ["Ctrl+I", "Import"],
-  ["Ctrl+E", "Export"],
-  ["Ctrl+S", "Save to linked file"],
-  ["Ctrl+O", "Open & link a bookmarks file"],
-  ["Ctrl+,", "Settings"],
-  ["Esc", "Clear selection / search"],
+  ["Ctrl+K", tr("Command palette")],
+  ["Ctrl+F or /", tr("Search")],
+  ["Ctrl+N", tr("Add bookmark")],
+  ["Ctrl+Shift+N", tr("New collection")],
+  ["Ctrl+V", tr("Paste links to save them")],
+  ["↑ ↓ / J K", tr("Move through bookmarks")],
+  ["Shift+↑ ↓", tr("Extend selection")],
+  ["Enter", tr("Open selected")],
+  ["Ctrl+A", tr("Select all")],
+  ["E / F2", tr("Edit title")],
+  ["F", tr("Toggle favorite")],
+  ["T", tr("Add tags")],
+  ["R", tr("Read the saved copy")],
+  ["M", tr("Move to collection")],
+  [tr("Delete"), tr("Move to trash")],
+  ["Ctrl+Z / Ctrl+Shift+Z", tr("Undo / redo")],
+  ["1 2 3 4", tr("List / cards / headlines / moodboard")],
+  ["Ctrl+I", tr("Import")],
+  ["Ctrl+E", tr("Export")],
+  ["Ctrl+S", tr("Save to linked file")],
+  ["Ctrl+O", tr("Open & link a bookmarks file")],
+  ["Ctrl+,", tr("Settings")],
+  ["Esc", tr("Clear selection / search")],
 ];
 
 export function shortcutsDialog(): void {
-  const m = openModal("Keyboard shortcuts", { wide: true });
+  const m = openModal(tr("Keyboard shortcuts"), { wide: true });
   const table = h("div.shortcut-grid");
   for (const [keys, label] of SHORTCUTS) {
     table.append(
@@ -511,18 +523,18 @@ export function shortcutsDialog(): void {
     );
   }
   m.body.append(table);
-  m.footer.append(h("button.btn.primary", { type: "button", textContent: "Close", onclick: () => m.close() }));
+  m.footer.append(h("button.btn.primary", { type: "button", textContent: tr("Close"), onclick: () => m.close() }));
 }
 
 export const SEARCH_HELP: [string, string][] = [
-  ["word “exact phrase”", "Title, URL, note, description, tags, highlights & saved pages"],
-  ["#tag  tag:\"two words\"", "Has tag"],
-  ["site:github.com", "From a site"],
+  [tr("word “exact phrase”"), tr("Title, URL, note, description, tags, highlights & saved pages")],
+  ["#tag  tag:\"two words\"", tr("Has tag")],
+  ["site:github.com", tr("From a site")],
   ["type:video", "article · video · image · document · audio · link"],
-  ["is:favorite", "also broken · untagged · duplicate · noted · unvisited · highlighted · archived · reminder · file"],
-  ["in:Reading", "Inside a collection"],
-  ["title:word", "One field only; also note: · link: · excerpt: · highlight:"],
-  ["created:2024-05", "Year, month or day added; >2024 after, <2024 before; updated: when changed"],
-  ["match:or", "Any of the words and filters is enough"],
-  ["-word  -#tag  -site:x", "Exclude"],
+  ["is:favorite", tr("also broken · untagged · duplicate · noted · unvisited · highlighted · archived · reminder · file")],
+  ["in:Reading", tr("Inside a collection")],
+  ["title:word", tr("One field only; also note: · link: · excerpt: · highlight:")],
+  ["created:2024-05", tr("Year, month or day added; >2024 after, <2024 before; updated: when changed")],
+  ["match:or", tr("Any of the words and filters is enough")],
+  ["-word  -#tag  -site:x", tr("Exclude")],
 ];

@@ -28,6 +28,7 @@ import {
 } from "./store";
 import { confirmDialog, h, openModal, toast } from "./ui";
 import { isWebUrl, withScheme } from "./urls";
+import { locale, tr, trn } from "./i18n";
 
 // ---------------------------------------------------------------------------
 // Opening & copying
@@ -39,13 +40,13 @@ export async function openLink(url: string): Promise<void> {
     if (isTauri()) await openUrl(url);
     else window.open(url, "_blank", "noopener,noreferrer");
   } catch (e) {
-    toast(`Couldn't open link: ${e}`);
+    toast(tr("Couldn't open link: {0}", e));
   }
 }
 
 export async function openBookmarks(ids: string[]): Promise<void> {
   const nodes = ids.map(getNode).filter((n): n is Node => !!n && n.type === "bookmark" && !!n.url);
-  if (nodes.length > 10 && !(await confirmDialog("Open links", `Open ${nodes.length} links in your browser?`, { confirm: "Open all" }))) return;
+  if (nodes.length > 10 && !(await confirmDialog(tr("Open links"), tr("Open {0} links in your browser?", nodes.length), { confirm: tr("Open all") }))) return;
   for (const n of nodes) {
     // A web page that also has a file (a saved PDF) still opens as a page.
     if (n.file && !isWebUrl(n.url)) {
@@ -62,14 +63,14 @@ export async function openStoredFile(name: string): Promise<void> {
     if (isAndroid()) await native("open_file", { name });
     else await openPath(await native<string>("file_path", { name }));
   } catch (e) {
-    toast(`Couldn't open the file: ${e instanceof Error ? e.message : e}`);
+    toast(tr("Couldn't open the file: {0}", e instanceof Error ? e.message : e));
   }
 }
 
 /** Copy files into the library (PDFs, images, e-books…). */
 export async function addFiles(folderId: string | null): Promise<void> {
-  if (!isTauri()) return toast("Adding files needs the Leaflet app.");
-  const picked = await openDialog({ multiple: true, title: "Add files to Leaflet" });
+  if (!isTauri()) return toast(tr("Adding files needs the Leaflet app."));
+  const picked = await openDialog({ multiple: true, title: tr("Add files to Leaflet") });
   const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
   const nodes: Node[] = [];
   for (const path of paths) {
@@ -77,32 +78,32 @@ export async function addFiles(folderId: string | null): Promise<void> {
       const file = await native<string>("add_file", { path });
       nodes.push({ ...makeBookmark(baseName(file), `file:///${encodeURIComponent(file)}`), file });
     } catch (e) {
-      toast(`Couldn't add ${isAndroid() ? "the file" : path.split(/[\\/]/).pop()}: ${e}`);
+      toast(tr("Couldn't add {0}: {1}", isAndroid() ? tr("the file") : path.split(/[\\/]/).pop(), e));
     }
   }
   if (!nodes.length) return;
-  addBookmarks(folderId, nodes, nodes.length > 1 ? `Add ${nodes.length} files` : "Add file");
+  addBookmarks(folderId, nodes, nodes.length > 1 ? tr("Add {0} files", nodes.length) : tr("Add file"));
   void indexFiles();
-  toast(nodes.length === 1 ? "File added" : `${nodes.length} files added`, { label: "Undo", run: () => undo() });
+  toast(nodes.length === 1 ? tr("File added") : tr("{0} files added", nodes.length), { label: tr("Undo"), run: () => undo() });
 }
 
-export async function copyText(text: string, what = "Link"): Promise<void> {
+export async function copyText(text: string, what = tr("Link")): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
     toast(`${what} copied`);
   } catch {
-    toast("Clipboard unavailable");
+    toast(tr("Clipboard unavailable"));
   }
 }
 
 export function copyLinks(ids: string[]): void {
   const urls = ids.map(getNode).filter((n): n is Node => !!n && n.type === "bookmark").map((n) => n.url);
-  if (urls.length) void copyText(urls.join("\n"), urls.length > 1 ? `${urls.length} links` : "Link");
+  if (urls.length) void copyText(urls.join("\n"), urls.length > 1 ? tr("{0} links", urls.length) : tr("Link"));
 }
 
 export function trashWithUndo(ids: string[]): void {
   const n = trashNodes(ids);
-  if (n) toast(n === 1 ? "Moved to trash" : `${n} items moved to trash`, { label: "Undo", run: () => undo() });
+  if (n) toast(n === 1 ? tr("Moved to trash") : tr("{0} items moved to trash", n), { label: tr("Undo"), run: () => undo() });
 }
 
 // ---------------------------------------------------------------------------
@@ -119,13 +120,13 @@ function progressDialog(title: string): Progress {
   let cancelled = false;
   const m = openModal(title, { onClose: () => (cancelled = true) });
   const bar = h("div.progress-fill");
-  const label = h("p.muted", { textContent: "Starting…" });
+  const label = h("p.muted", { textContent: tr("Starting…") });
   m.body.append(h("div.progress", {}, bar), label);
-  m.footer.append(h("button.btn.secondary", { type: "button", textContent: "Cancel", onclick: () => m.close() }));
+  m.footer.append(h("button.btn.secondary", { type: "button", textContent: tr("Cancel"), onclick: () => m.close() }));
   return {
     update(done, total, text) {
       bar.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
-      label.textContent = text ?? `${done} of ${total}`;
+      label.textContent = text ?? tr("{0} of {1}", done, total);
     },
     cancelled: () => cancelled,
     close: () => {
@@ -146,8 +147,11 @@ async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>,
   await Promise.all(workers);
 }
 
+const progressText = (done: number, total: number, ok: number): string =>
+  tr("{0} of {1} · {2} done", ...[done, total, ok].map((n) => n.toLocaleString(locale())));
+
 /** Run a job over many bookmarks with a progress window. Returns how many worked. */
-export async function runBatch(title: string, ids: string[], size: number, job: (id: string) => Promise<void>, verb: string): Promise<number> {
+export async function runBatch(title: string, ids: string[], size: number, job: (id: string) => Promise<void>): Promise<number> {
   const p = progressDialog(title);
   let done = 0;
   let ok = 0;
@@ -161,7 +165,7 @@ export async function runBatch(title: string, ids: string[], size: number, job: 
       } catch {
         /* counted as not done */
       }
-      p.update(++done, ids.length, `${done.toLocaleString()} of ${ids.length.toLocaleString()} · ${ok.toLocaleString()} ${verb}`);
+      p.update(++done, ids.length, progressText(done, ids.length, ok));
     },
     p.cancelled,
   );
@@ -200,21 +204,21 @@ export async function enrich(id: string, force = false): Promise<boolean> {
 
 export async function refreshMetadata(ids: string[], force = true): Promise<void> {
   if (!isTauri()) {
-    toast("Fetching page details needs the Leaflet app.");
+    toast(tr("Fetching page details needs the Leaflet app."));
     return;
   }
   const targets = ids.filter((id) => {
     const n = getNode(id);
     return n && n.type === "bookmark" && isWebUrl(n.url);
   });
-  if (!targets.length) return toast("Nothing to refresh.");
+  if (!targets.length) return toast(tr("Nothing to refresh."));
   if (targets.length === 1) {
-    toast("Fetching page details…", undefined, 1500);
+    toast(tr("Fetching page details…"), undefined, 1500);
     const ok = await enrich(targets[0], force);
-    toast(ok ? "Details updated" : "Couldn't reach that page");
+    toast(ok ? tr("Details updated") : tr("Couldn't reach that page"));
     return;
   }
-  const p = progressDialog("Fetching page details");
+  const p = progressDialog(tr("Fetching page details"));
   let done = 0;
   let ok = 0;
   await pool(
@@ -222,12 +226,12 @@ export async function refreshMetadata(ids: string[], force = true): Promise<void
     6,
     async (id) => {
       if (await enrich(id, force)) ok++;
-      p.update(++done, targets.length, `${done} of ${targets.length} · ${ok} updated`);
+      p.update(++done, targets.length, progressText(done, targets.length, ok));
     },
     p.cancelled,
   );
   p.close();
-  toast(`Updated details for ${ok} of ${targets.length} bookmarks`);
+  toast(tr("Updated details for {0} of {1} bookmarks", ok, targets.length));
 }
 
 /** Bookmarks lacking a description or cover image. */
@@ -243,12 +247,12 @@ export function idsMissingMetadata(): string[] {
 
 export async function checkLinksFor(ids: string[]): Promise<void> {
   if (!isTauri()) {
-    toast("Link checking needs the Leaflet app.");
+    toast(tr("Link checking needs the Leaflet app."));
     return;
   }
   const nodes = ids.map(getNode).filter((n): n is Node => !!n && n.type === "bookmark" && isWebUrl(n.url));
-  if (!nodes.length) return toast("No web links to check.");
-  const p = progressDialog("Checking links");
+  if (!nodes.length) return toast(tr("No web links to check."));
+  const p = progressDialog(tr("Checking links"));
   const results = new Map<string, boolean>();
   const BATCH = 24;
   for (let i = 0; i < nodes.length && !p.cancelled(); i += BATCH) {
@@ -257,7 +261,7 @@ export async function checkLinksFor(ids: string[]): Promise<void> {
       const statuses = await checkLinks(batch.map((n) => n.url));
       statuses.forEach((s, j) => results.set(batch[j].id, !s.ok));
     } catch (e) {
-      toast(`Link check failed: ${e}`);
+      toast(tr("Link check failed: {0}", e));
       break;
     }
     const broken = [...results.values()].filter(Boolean).length;
@@ -266,7 +270,7 @@ export async function checkLinksFor(ids: string[]): Promise<void> {
   p.close();
   if (!results.size) return;
   const checkedAt = nowSeconds();
-  mutate("Check links", () => {
+  mutate(tr("Check links"), () => {
     for (const [id, broken] of results) {
       const n = getNode(id);
       if (!n) continue;
@@ -276,7 +280,7 @@ export async function checkLinksFor(ids: string[]): Promise<void> {
     }
   });
   const broken = [...results.values()].filter(Boolean).length;
-  toast(broken ? `${broken} broken link${broken === 1 ? "" : "s"} found — see “Broken links”` : `All ${results.size} links look healthy`);
+  toast(broken ? trn(broken, "{0} broken link found — see “Broken links”", "{0} broken links found — see “Broken links”") : tr("All {0} links look healthy", results.size));
 }
 
 // ---------------------------------------------------------------------------
@@ -287,8 +291,8 @@ export async function checkLinksFor(ids: string[]): Promise<void> {
 export function quickAddUrls(urls: string[], folderId: string | null): void {
   const nodes = urls.map((u) => makeBookmark(u, withScheme(u)));
   if (!nodes.length) return;
-  addBookmarks(folderId, nodes, nodes.length > 1 ? `Add ${nodes.length} links` : "Add link");
-  toast(nodes.length === 1 ? "Link saved" : `${nodes.length} links saved`, { label: "Undo", run: () => undo() });
+  addBookmarks(folderId, nodes, nodes.length > 1 ? tr("Add {0} links", nodes.length) : tr("Add link"));
+  toast(nodes.length === 1 ? tr("Link saved") : tr("{0} links saved", nodes.length), { label: tr("Undo"), run: () => undo() });
   if (!isTauri()) return;
   const finish = async (id: string) => {
     if (state.settings.autoFetch) await enrich(id);
@@ -307,7 +311,7 @@ async function pickTextFile(): Promise<{ text: string; name: string; path?: stri
   if (isTauri()) {
     const selected = await openDialog({
       multiple: false,
-      filters: [{ name: "Bookmarks (HTML, JSON, CSV, Evernote, text)", extensions: IMPORT_EXTENSIONS }],
+      filters: [{ name: tr("Bookmarks (HTML, JSON, CSV, Evernote, text)"), extensions: IMPORT_EXTENSIONS }],
     });
     const path = Array.isArray(selected) ? selected[0] : selected;
     if (!path) return null;
@@ -324,7 +328,7 @@ async function pickTextFile(): Promise<{ text: string; name: string; path?: stri
 }
 
 function baseName(name: string): string {
-  return name.replace(/\.[a-z0-9]+$/i, "") || "Imported";
+  return name.replace(/\.[a-z0-9]+$/i, "") || tr("Imported");
 }
 
 /** Import a file's bookmarks into a new collection (non-destructive). */
@@ -336,13 +340,13 @@ export async function importFromFile(): Promise<void> {
 export function importText(text: string, name: string, mode: "merge" | "replace" = "merge"): boolean {
   const result = importAny(text, name);
   if (!result || !result.forest.length) {
-    toast("No bookmarks found in that file.");
+    toast(tr("No bookmarks found in that file."));
     return false;
   }
   const count = allBookmarks(result.forest).length;
-  importForest(result.forest, mode, mode === "merge" ? `${baseName(name)} (${new Date().toLocaleDateString()})` : name);
+  importForest(result.forest, mode, mode === "merge" ? `${baseName(name)} (${new Date().toLocaleDateString(locale())})` : name);
   if (mode === "replace" && result.trash) state.lib.trash = result.trash;
-  toast(`Imported ${count.toLocaleString()} bookmarks from ${result.format}`, { label: "Undo", run: () => undo() });
+  toast(tr("Imported {0} bookmarks from {1}", count.toLocaleString(locale()), result.format), { label: tr("Undo"), run: () => undo() });
   return true;
 }
 
@@ -355,7 +359,7 @@ export async function openAndLinkFile(): Promise<void> {
   if (!picked) return;
   if (
     state.lib.forest.length &&
-    !(await confirmDialog("Open & link file", `Replace your library with “${picked.name}” and keep that file in sync? You can undo this.`, { confirm: "Replace library" }))
+    !(await confirmDialog(tr("Open & link file"), tr("Replace your library with “{0}” and keep that file in sync? You can undo this.", picked.name), { confirm: tr("Replace library") }))
   )
     return;
   if (importText(picked.text, picked.name, "replace") && picked.path && /\.html?$/i.test(picked.path)) {
@@ -373,14 +377,14 @@ export async function saveToLinkedFile(chooseNew = false): Promise<void> {
   }
   let path = chooseNew ? null : state.linkedFile;
   if (!path) {
-    path = await saveDialog({ defaultPath: "bookmarks.html", filters: [{ name: "Bookmarks (HTML)", extensions: ["html"] }] });
+    path = await saveDialog({ defaultPath: "bookmarks.html", filters: [{ name: tr("Bookmarks (HTML)"), extensions: ["html"] }] });
     if (!path) return;
     setLinkedFile(path);
   }
   await writeTextFile(path, html);
   state.fileDirty = false;
   notify();
-  toast(`Saved to ${path.split(/[\\/]/).pop()}`);
+  toast(tr("Saved to {0}", path.split(/[\\/]/).pop()));
 }
 
 /** Called after autosave when a file is linked. */
@@ -406,14 +410,14 @@ export async function exportLibrary(format: ExportFormat, folderId: string | nul
   const folder = folderId ? findById(state.lib.forest, folderId)?.node : null;
   const chosen = ids?.map(getNode).filter((n): n is Node => !!n);
   const lib = chosen ? { forest: chosen, trash: [] } : folder ? { forest: folder.children, trash: [] } : state.lib;
-  const text = exportAs(format, lib, { title: folder?.title ?? "Bookmarks", notes });
+  const text = exportAs(format, lib, { title: folder?.title ?? tr("Bookmarks"), notes });
   const stem = folder ? folder.title.replace(/[^\w\- ]+/g, "").trim() || "collection" : "leaflet-bookmarks";
   const filename = `${stem}.${fmt.ext}`;
   if (isTauri()) {
     const path = await saveDialog({ defaultPath: filename, filters: [{ name: fmt.label, extensions: [fmt.ext] }] });
     if (!path) return;
     await writeTextFile(path, text);
-    toast(isAndroid() ? "Exported" : `Exported to ${path.split(/[\\/]/).pop()}`);
+    toast(isAndroid() ? tr("Exported") : tr("Exported to {0}", path.split(/[\\/]/).pop()));
   } else {
     downloadText(text, filename, fmt.mime);
   }

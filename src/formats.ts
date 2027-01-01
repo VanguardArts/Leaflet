@@ -13,18 +13,19 @@ import { parseEnex, parseOtherJson, readDate, readTags } from "./importers";
 import { parseNetscape, serializeNetscape } from "./parser";
 import { serializeSharePage, type ShareOptions } from "./share-page";
 import { safeUrl } from "./urls";
+import { tr } from "./i18n";
 
 export type ExportFormat = "rss" | "html" | "page" | "json" | "csv" | "md" | "highlights" | "txt";
 
 export const EXPORT_FORMATS: { id: ExportFormat; label: string; ext: string; mime: string }[] = [
-  { id: "html", label: "Netscape HTML (browsers, Raindrop, …)", ext: "html", mime: "text/html" },
-  { id: "page", label: "Web page to share or publish", ext: "html", mime: "text/html" },
-  { id: "rss", label: "RSS feed to publish", ext: "xml", mime: "application/rss+xml" },
-  { id: "json", label: "Leaflet JSON backup (lossless)", ext: "json", mime: "application/json" },
-  { id: "csv", label: "CSV spreadsheet", ext: "csv", mime: "text/csv" },
-  { id: "md", label: "Markdown", ext: "md", mime: "text/markdown" },
-  { id: "highlights", label: "Highlights and notes (Markdown)", ext: "md", mime: "text/markdown" },
-  { id: "txt", label: "Links only (text)", ext: "txt", mime: "text/plain" },
+  { id: "html", label: tr("Netscape HTML (browsers, Raindrop, …)"), ext: "html", mime: "text/html" },
+  { id: "page", label: tr("Web page to share or publish"), ext: "html", mime: "text/html" },
+  { id: "rss", label: tr("RSS feed to publish"), ext: "xml", mime: "application/rss+xml" },
+  { id: "json", label: tr("Leaflet JSON backup (lossless)"), ext: "json", mime: "application/json" },
+  { id: "csv", label: tr("CSV spreadsheet"), ext: "csv", mime: "text/csv" },
+  { id: "md", label: tr("Markdown"), ext: "md", mime: "text/markdown" },
+  { id: "highlights", label: tr("Highlights and notes (Markdown)"), ext: "md", mime: "text/markdown" },
+  { id: "txt", label: tr("Links only (text)"), ext: "txt", mime: "text/plain" },
 ];
 
 // ---------------------------------------------------------------------------

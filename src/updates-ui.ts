@@ -10,6 +10,7 @@ import { isAndroid, isTauri, native } from "./backend";
 import { notify, persistNow, saveSettings, state } from "./store";
 import { h, openModal, toast } from "./ui";
 import { createUpdater, progressFraction, UPDATE_MODES, type DownloadEvent, type UpdateHandle, type UpdateMode } from "./updater";
+import { tr } from "./i18n";
 
 const LATEST = "https://github.com/VanguardArts/Leaflet/releases/latest";
 
@@ -17,7 +18,7 @@ const LATEST = "https://github.com/VanguardArts/Leaflet/releases/latest";
 async function checkAndroid(): Promise<UpdateHandle | null> {
   const { finalUrl } = await native<{ finalUrl: string }>("fetch_page", { url: LATEST });
   const version = /\/tag\/v(\d+\.\d+\.\d+)$/.exec(finalUrl)?.[1];
-  if (!version) throw new Error("GitHub gave an unexpected answer");
+  if (!version) throw new Error(tr("GitHub gave an unexpected answer"));
   if (version.localeCompare(await getVersion(), undefined, { numeric: true }) <= 0) return null;
   return {
     version,
@@ -42,7 +43,7 @@ export const updater = createUpdater({
   downloadsAlone: () => !isAndroid(),
   beforeInstall: async () => {
     await persistNow();
-    if (state.saveError) throw new Error("your library couldn't be saved first");
+    if (state.saveError) throw new Error(tr("your library couldn't be saved first"));
   },
   needsPassword: async () => {
     if (isAndroid()) return true; // it asks before it installs
@@ -72,15 +73,15 @@ function statusText(): string {
   const f = progressFraction(s);
   switch (s.phase) {
     case "checking":
-      return "Checking…";
+      return tr("Checking…");
     case "available":
-      return `Version ${s.version} is available.`;
+      return tr("Version {0} is available.", s.version);
     case "downloading":
-      return f === null ? `Downloading… ${(s.downloaded / 1048576).toFixed(1)} MB` : `Downloading… ${Math.round(f * 100)}%`;
+      return f === null ? tr("Downloading… {0} MB", (s.downloaded / 1048576).toFixed(1)) : tr("Downloading… {0}%", Math.round(f * 100));
     case "ready":
-      return `Version ${s.version} is ready to install.`;
+      return tr("Version {0} is ready to install.", s.version);
     case "installing":
-      return "Installing…";
+      return tr("Installing…");
     default:
       return "";
   }
@@ -113,12 +114,12 @@ export function updateDialog(): void {
   m.body.append(
     h("p.muted", {
       textContent: isAndroid()
-        ? "Downloaded from Leaflet's GitHub releases. Android checks that it has the same signature and asks you before installing. Leaflet closes while it is replaced; your bookmarks and settings are kept."
-        : "Downloaded from Leaflet's GitHub releases and verified with its signing key. Your bookmarks and settings are kept. On Linux you may be asked for your password.",
+        ? tr("Downloaded from Leaflet's GitHub releases. Android checks that it has the same signature and asks you before installing. Leaflet closes while it is replaced; your bookmarks and settings are kept.")
+        : tr("Downloaded from Leaflet's GitHub releases and verified with its signing key. Your bookmarks and settings are kept. On Linux you may be asked for your password."),
     }),
   );
-  const go = h("button.btn.primary", { type: "button", textContent: isAndroid() ? "Download and install" : "Install and restart", onclick: () => void updater.downloadAndInstall() });
-  m.footer.append(h("button.btn.secondary", { type: "button", textContent: "What's new", onclick: () => void openLink(LATEST) }), h("button.btn.secondary", { type: "button", textContent: "Later", onclick: () => m.close() }), go);
+  const go = h("button.btn.primary", { type: "button", textContent: isAndroid() ? tr("Download and install") : tr("Install and restart"), onclick: () => void updater.downloadAndInstall() });
+  m.footer.append(h("button.btn.secondary", { type: "button", textContent: tr("What's new"), onclick: () => void openLink(LATEST) }), h("button.btn.secondary", { type: "button", textContent: tr("Later"), onclick: () => m.close() }), go);
   unwatch = watch(() => {
     const s = updater.state;
     status.textContent = statusText();
@@ -130,8 +131,8 @@ export function updateDialog(): void {
 
 /** Check on request, then offer whatever was found. */
 export async function checkForUpdates(): Promise<void> {
-  if (!isTauri()) return toast("Updates are available in the Leaflet app.");
-  if (state.settings.updateMode === "off") return toast("Updates are turned off in Settings.");
+  if (!isTauri()) return toast(tr("Updates are available in the Leaflet app."));
+  if (state.settings.updateMode === "off") return toast(tr("Updates are turned off in Settings."));
   await updater.check(true);
   if (updater.state.version) updateDialog();
 }
@@ -143,12 +144,12 @@ export function updateSettings(): { nodes: HTMLElement[]; dispose: () => void } 
   select.value = s.updateMode;
   const description = h("p.muted");
   const status = h("span.muted", { "aria-live": "polite" });
-  const button = h("button.btn.secondary", { type: "button", textContent: "Check for updates", onclick: () => void checkForUpdates() });
+  const button = h("button.btn.secondary", { type: "button", textContent: tr("Check for updates"), onclick: () => void checkForUpdates() });
   let version = "";
   const draw = () => {
-    description.textContent = isAndroid() && s.updateMode === "auto" ? "Looks for a new version on GitHub while Leaflet is open, and shows a button when there is one." : UPDATE_MODES.find((m) => m.id === s.updateMode)!.description;
+    description.textContent = isAndroid() && s.updateMode === "auto" ? tr("Looks for a new version on GitHub while Leaflet is open, and shows a button when there is one.") : UPDATE_MODES.find((m) => m.id === s.updateMode)!.description;
     button.disabled = s.updateMode === "off" || !["idle", "available", "ready"].includes(updater.state.phase);
-    status.textContent = statusText() || (version ? `You have version ${version}.` : "");
+    status.textContent = statusText() || (version ? tr("You have version {0}.", version) : "");
   };
   select.addEventListener("change", () => {
     s.updateMode = select.value as UpdateMode;
@@ -166,8 +167,8 @@ export function updateSettings(): { nodes: HTMLElement[]; dispose: () => void } 
   }
   return {
     nodes: [
-      h("h3.settings-h", { textContent: "Updates" }),
-      h("label.field.inline", {}, h("span.field-label", { textContent: "Update Leaflet" }), select),
+      h("h3.settings-h", { textContent: tr("Updates") }),
+      h("label.field.inline", {}, h("span.field-label", { textContent: tr("Update Leaflet") }), select),
       description,
       h("div.row-inline", {}, button, status),
     ],

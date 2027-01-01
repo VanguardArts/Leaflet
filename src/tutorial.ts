@@ -14,6 +14,7 @@ import {
   ICON_CHEVRON,
   ICON_DRAG,
 } from "./icons";
+import { tr } from "./i18n";
 
 const ONBOARDED_KEY = "leaflet.onboarded";
 
@@ -89,102 +90,85 @@ interface Step {
 const STEPS: Step[] = [
   {
     icon: ICON_LEAF,
-    title: "Welcome to Leaflet",
+    title: tr("Welcome to Leaflet"),
     html: `
-      <p class="lead">Your little corner of the internet.</p>
-      <p>Leaflet is a calm, free &amp; open-source home for your bookmarks.
-      It starts empty — <strong>your</strong> links, nothing else. This quick
-      tour shows the essentials in about a minute.</p>
+      <p class="lead">${tr("Your little corner of the internet.")}</p>
+      <p>${tr("Leaflet is a calm, free &amp; open-source home for your bookmarks. It starts empty — <strong>your</strong> links, nothing else. This quick tour shows the essentials in about a minute.")}</p>
     `,
   },
   {
     icon: ICON_ORG,
-    title: "Collections, views &amp; tags",
+    title: tr("Collections, views &amp; tags"),
     html: `
-      <p>The sidebar holds <strong>smart views</strong> (All, Favorites,
-      Recently added, Duplicates, Broken links, Trash…), your nested
-      <strong>collections</strong>, and every <strong>#tag</strong> you use.</p>
+      <p>${tr("The sidebar holds <strong>smart views</strong> (All, Favorites, Recently added, Duplicates, Broken links, Trash…), your nested <strong>collections</strong>, and every <strong>#tag</strong> you use.")}</p>
       <div class="demo-tree" aria-hidden="true"></div>
     `,
   },
   {
     icon: ICON_DRAG,
-    title: "Save &amp; organize",
+    title: tr("Save &amp; organize"),
     html: `
       <ul class="tips">
-        <li><strong>＋ Add</strong> (<kbd>Ctrl</kbd>+<kbd>N</kbd>) saves a link —
-          Leaflet fetches its title, description and preview image.</li>
-        <li>Or just <strong>paste</strong> a URL anywhere, or drag one in from
-          your browser.</li>
-        <li><strong>Drag</strong> bookmarks onto a collection, a tag, Favorites
-          or Trash. <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to select many.</li>
+      <li>${tr("<strong>＋ Add</strong> (<kbd>Ctrl</kbd>+<kbd>N</kbd>) saves a link — Leaflet fetches its title, description and preview image.")}</li>
+      <li>${tr("Or just <strong>paste</strong> a URL anywhere, or drag one in from your browser.")}</li>
+      <li>${tr("<strong>Drag</strong> bookmarks onto a collection, a tag, Favorites or Trash. <kbd>Ctrl</kbd>/<kbd>Shift</kbd>-click to select many.")}</li>
       </ul>
     `,
     phone: `
       <ul class="tips">
-        <li>In any app, tap <strong>Share</strong> and choose <strong>Leaflet</strong> to save a link.</li>
-        <li>Or tap <strong>＋</strong> to type or paste one. Leaflet fetches its title, description and preview image.</li>
-        <li><strong>Tap</strong> a bookmark to open it. Tap <strong>⋮</strong> or hold it for everything else, including picking several at once.</li>
+      <li>${tr("In any app, tap <strong>Share</strong> and choose <strong>Leaflet</strong> to save a link.")}</li>
+      <li>${tr("Or tap <strong>＋</strong> to type or paste one. Leaflet fetches its title, description and preview image.")}</li>
+      <li>${tr("<strong>Tap</strong> a bookmark to open it. Tap <strong>⋮</strong> or hold it for everything else, including picking several at once.")}</li>
       </ul>
     `,
   },
   {
     icon: ICON_PENCIL,
-    title: "Notes, tags &amp; undo",
+    title: tr("Notes, tags &amp; undo"),
     html: `
       <ul class="tips">
-        <li>Select a bookmark to edit its title, URL, <strong>note</strong>,
-          <strong>tags</strong> and collection in the details panel.</li>
-        <li><kbd>F</kbd> favorites, <kbd>T</kbd> tags, <kbd>M</kbd> moves,
-          <kbd>Del</kbd> sends to the trash.</li>
-        <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>
-          undo and redo. Everything autosaves, with daily backups.</li>
+      <li>${tr("Select a bookmark to edit its title, URL, <strong>note</strong>, <strong>tags</strong> and collection in the details panel.")}</li>
+      <li>${tr("<kbd>F</kbd> favorites, <kbd>T</kbd> tags, <kbd>M</kbd> moves, <kbd>Del</kbd> sends to the trash.")}</li>
+      <li>${tr("<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> undo and redo. Everything autosaves, with daily backups.")}</li>
       </ul>
     `,
     phone: `
       <ul class="tips">
-        <li>Choose <strong>⋮ → Details</strong> to edit a bookmark's title, URL, <strong>note</strong>, <strong>tags</strong> and collection.</li>
-        <li>Undo and redo are under <strong>⋮</strong> at the top. Everything autosaves, with daily backups.</li>
+      <li>${tr("Choose <strong>⋮ → Details</strong> to edit a bookmark's title, URL, <strong>note</strong>, <strong>tags</strong> and collection.")}</li>
+      <li>${tr("Undo and redo are under <strong>⋮</strong> at the top. Everything autosaves, with daily backups.")}</li>
       </ul>
     `,
   },
   {
     icon: ICON_SEARCH,
-    title: "Find anything",
+    title: tr("Find anything"),
     html: `
       <ul class="tips">
-        <li><kbd>Ctrl</kbd>+<kbd>F</kbd> searches titles, URLs, notes and tags.
-          Try <code>#tag</code>, <code>site:github.com</code>,
-          <code>type:video</code> or <code>is:favorite</code>.</li>
-        <li><kbd>Ctrl</kbd>+<kbd>K</kbd> opens the command palette — jump to any
-          collection, tag, bookmark or action.</li>
-        <li>Switch between <strong>list, cards, headlines and moodboard</strong>
-          with <kbd>1</kbd>–<kbd>4</kbd>.</li>
+      <li>${tr("<kbd>Ctrl</kbd>+<kbd>F</kbd> searches titles, URLs, notes and tags. Try <code>#tag</code>, <code>site:github.com</code>, <code>type:video</code> or <code>is:favorite</code>.")}</li>
+      <li>${tr("<kbd>Ctrl</kbd>+<kbd>K</kbd> opens the command palette — jump to any collection, tag, bookmark or action.")}</li>
+      <li>${tr("Switch between <strong>list, cards, headlines and moodboard</strong> with <kbd>1</kbd>–<kbd>4</kbd>.")}</li>
       </ul>
     `,
     phone: `
       <ul class="tips">
-        <li>Search looks in titles, URLs, notes, tags and saved pages. Try <code>#tag</code>, <code>site:github.com</code>, <code>type:video</code> or <code>is:favorite</code>.</li>
-        <li>Switch between <strong>list, cards, headlines and moodboard</strong> with the buttons above the list.</li>
+      <li>${tr("Search looks in titles, URLs, notes, tags and saved pages. Try <code>#tag</code>, <code>site:github.com</code>, <code>type:video</code> or <code>is:favorite</code>.")}</li>
+      <li>${tr("Switch between <strong>list, cards, headlines and moodboard</strong> with the buttons above the list.")}</li>
       </ul>
     `,
   },
   {
     icon: ICON_SAVE,
-    title: "Bring your bookmarks",
+    title: tr("Bring your bookmarks"),
     html: `
       <ul class="tips">
-        <li><kbd>Ctrl</kbd>+<kbd>I</kbd> imports browser HTML, Raindrop, Pocket,
-          Pinboard, CSV or plain URL lists — tags and notes included.</li>
-        <li><kbd>Ctrl</kbd>+<kbd>E</kbd> exports HTML, JSON, CSV or Markdown.
-          Link a <strong>bookmarks.html</strong> (<kbd>Ctrl</kbd>+<kbd>O</kbd>) to
-          keep it in sync automatically.</li>
+      <li>${tr("<kbd>Ctrl</kbd>+<kbd>I</kbd> imports browser HTML, Raindrop, Pocket, Pinboard, CSV or plain URL lists — tags and notes included.")}</li>
+      <li>${tr("<kbd>Ctrl</kbd>+<kbd>E</kbd> exports HTML, JSON, CSV or Markdown. Link a <strong>bookmarks.html</strong> (<kbd>Ctrl</kbd>+<kbd>O</kbd>) to keep it in sync automatically.")}</li>
       </ul>
     `,
     phone: `
       <ul class="tips">
-        <li>Already use Leaflet on a computer? In <strong>Settings → Sync</strong>, choose the folder that Syncthing or a similar app shares with it.</li>
-        <li><strong>⋮ → Import bookmarks</strong> reads browser HTML, Raindrop, Pocket, Pinboard, CSV or plain URL lists.</li>
+      <li>${tr("Already use Leaflet on a computer? In <strong>Settings → Sync</strong>, choose the folder that Syncthing or a similar app shares with it.")}</li>
+      <li>${tr("<strong>⋮ → Import bookmarks</strong> reads browser HTML, Raindrop, Pocket, Pinboard, CSV or plain URL lists.")}</li>
       </ul>
     `,
     choice: true,
@@ -258,7 +242,7 @@ export function showTutorial(hooks: TutorialHooks): void {
   const backdrop = el("div", "tutorial-backdrop");
   backdrop.setAttribute("role", "dialog");
   backdrop.setAttribute("aria-modal", "true");
-  backdrop.setAttribute("aria-label", "Leaflet tutorial");
+  backdrop.setAttribute("aria-label", tr("Leaflet tutorial"));
 
   const card = el("div", "tutorial-card");
   backdrop.appendChild(card);
@@ -266,10 +250,10 @@ export function showTutorial(hooks: TutorialHooks): void {
   // Header: brand + skip.
   const header = el("div", "tutorial-header");
   const brand = el("div", "tutorial-brand");
-  brand.innerHTML = `<span class="brand-icon">${ICON_LEAF}</span><span class="tutorial-brand-name">Leaflet tour</span>`;
+  brand.innerHTML = `<span class="brand-icon">${ICON_LEAF}</span><span class="tutorial-brand-name">${tr("Leaflet tour")}</span>`;
   const skipBtn = el("button", "btn secondary tutorial-skip");
   skipBtn.type = "button";
-  skipBtn.textContent = "Skip tour";
+  skipBtn.textContent = tr("Skip tour");
   header.append(brand, skipBtn);
 
   // Body (step content).
@@ -281,10 +265,10 @@ export function showTutorial(hooks: TutorialHooks): void {
   const nav = el("div", "tutorial-nav");
   const backBtn = el("button", "btn secondary");
   backBtn.type = "button";
-  backBtn.textContent = "Back";
+  backBtn.textContent = tr("Back");
   const nextBtn = el("button", "btn primary");
   nextBtn.type = "button";
-  nextBtn.textContent = "Next";
+  nextBtn.textContent = tr("Next");
   nav.append(backBtn, nextBtn);
   footer.append(dots, nav);
 
@@ -315,7 +299,7 @@ export function showTutorial(hooks: TutorialHooks): void {
     for (let i = 0; i < STEPS.length; i++) {
       const d = el("button", "dot");
       d.type = "button";
-      d.setAttribute("aria-label", `Step ${i + 1} of ${STEPS.length}`);
+      d.setAttribute("aria-label", tr("Step {0} of {1}", i + 1, STEPS.length));
       if (i === index) d.classList.add("active");
       if (i < index) d.classList.add("done");
       d.addEventListener("click", () => {
@@ -350,7 +334,7 @@ export function showTutorial(hooks: TutorialHooks): void {
         choice = id;
         wrap.querySelectorAll(".choice-card").forEach((n) => n.classList.remove("active"));
         c.classList.add("active");
-        nextBtn.textContent = "Start using Leaflet";
+        nextBtn.textContent = tr("Start using Leaflet");
       });
       return c;
     };
@@ -358,15 +342,15 @@ export function showTutorial(hooks: TutorialHooks): void {
     const emptyCard = makeCard(
       "empty",
       ICON_LEAF,
-      "Start with a clean slate",
-      "An empty library, ready for your own bookmarks.",
-      "Recommended",
+      tr("Start with a clean slate"),
+      tr("An empty library, ready for your own bookmarks."),
+      tr("Recommended"),
     );
     const sampleCard = makeCard(
       "sample",
       ICON_SPARKLE,
-      "Explore sample bookmarks",
-      "A few example folders & links to practice with — delete them anytime.",
+      tr("Explore sample bookmarks"),
+      tr("A few example folders & links to practice with — delete them anytime."),
     );
 
     wrap.append(emptyCard, sampleCard);
@@ -399,7 +383,7 @@ export function showTutorial(hooks: TutorialHooks): void {
         renderChoice();
       } else {
         const done = el("p", "tutorial-allset");
-        done.innerHTML = `You're all set — your library is already underway. Happy organizing! 🌿`;
+        done.innerHTML = tr(`You're all set — your library is already underway. Happy organizing! 🌿`);
         body.appendChild(done);
       }
     }
@@ -408,7 +392,7 @@ export function showTutorial(hooks: TutorialHooks): void {
     backBtn.disabled = index === 0;
     backBtn.style.visibility = index === 0 ? "hidden" : "visible";
     nextBtn.textContent =
-      index === lastIndex ? (hooks.isEmpty() ? "Start using Leaflet" : "Done") : "Next";
+      index === lastIndex ? (hooks.isEmpty() ? tr("Start using Leaflet") : tr("Done")) : tr("Next");
 
     renderDots();
 

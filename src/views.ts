@@ -6,6 +6,7 @@ import type { Library, Node, SavedSearch, TrashEntry } from "./model";
 import { allBookmarks, findById, nowSeconds, pathTo, walk } from "./model";
 import { matchNode, parseQuery, type Term } from "./search";
 import { domainOf, normalizeUrl } from "./urls";
+import { tr } from "./i18n";
 
 export type SmartView = "all" | "unsorted" | "favorites" | "recent" | "reminders" | "highlights" | "untagged" | "duplicates" | "broken" | "trash";
 
@@ -18,26 +19,26 @@ export type View =
 export type SortMode = "manual" | "newest" | "oldest" | "title" | "title-desc" | "domain" | "visited";
 
 export const SORT_LABELS: Record<SortMode, string> = {
-  manual: "Manual order",
-  newest: "Newest first",
-  oldest: "Oldest first",
-  title: "Title A → Z",
-  "title-desc": "Title Z → A",
-  domain: "Site",
-  visited: "Recently opened",
+  manual: tr("Manual order"),
+  newest: tr("Newest first"),
+  oldest: tr("Oldest first"),
+  title: tr("Title A → Z"),
+  "title-desc": tr("Title Z → A"),
+  domain: tr("Site"),
+  visited: tr("Recently opened"),
 };
 
 export const SMART_VIEWS: { kind: SmartView; label: string }[] = [
-  { kind: "all", label: "All bookmarks" },
-  { kind: "unsorted", label: "Unsorted" },
-  { kind: "favorites", label: "Favorites" },
-  { kind: "recent", label: "Recently added" },
-  { kind: "highlights", label: "Highlights" },
-  { kind: "reminders", label: "Reminders" },
-  { kind: "untagged", label: "Untagged" },
-  { kind: "duplicates", label: "Duplicates" },
-  { kind: "broken", label: "Broken links" },
-  { kind: "trash", label: "Trash" },
+  { kind: "all", label: tr("All bookmarks") },
+  { kind: "unsorted", label: tr("Unsorted") },
+  { kind: "favorites", label: tr("Favorites") },
+  { kind: "recent", label: tr("Recently added") },
+  { kind: "highlights", label: tr("Highlights") },
+  { kind: "reminders", label: tr("Reminders") },
+  { kind: "untagged", label: tr("Untagged") },
+  { kind: "duplicates", label: tr("Duplicates") },
+  { kind: "broken", label: tr("Broken links") },
+  { kind: "trash", label: tr("Trash") },
 ];
 
 const RECENT_DAYS = 30;
@@ -198,9 +199,9 @@ export function viewKey(v: View): string {
 }
 
 export function viewTitle(lib: Library, v: View): string {
-  if (v.kind === "collection") return findById(lib.forest, v.id)?.node.title ?? "Collection";
+  if (v.kind === "collection") return findById(lib.forest, v.id)?.node.title ?? tr("Collection");
   if (v.kind === "tag") return `#${v.tag}`;
-  if (v.kind === "search") return savedSearch(lib, v.id)?.name ?? "Saved search";
+  if (v.kind === "search") return savedSearch(lib, v.id)?.name ?? tr("Saved search");
   return SMART_VIEWS.find((s) => s.kind === v.kind)?.label ?? "";
 }
 

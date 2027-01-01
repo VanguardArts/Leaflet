@@ -10,6 +10,7 @@ import type { Node } from "./model";
 import { getNode, touchVisit, isInTrash } from "./store";
 import { h, openModal, showToast, toast, type ModalHandle } from "./ui";
 import { isWebUrl } from "./urls";
+import { tr } from "./i18n";
 
 export const canView = (node: Pick<Node, "file"> | null | undefined): boolean => /\.(pdf|epub)$/i.test(node?.file ?? "");
 
@@ -58,32 +59,32 @@ function drawHighlights(el: HTMLElement, id: string, page: number): void {
 export async function openDocument(id: string, highlightId?: string): Promise<void> {
   const node = getNode(id);
   if (!node?.file || !canView(node)) return;
-  const done = showToast("Opening…", undefined, 60_000);
+  const done = showToast(tr("Opening…"), undefined, 60_000);
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await native<ArrayBuffer>("read_file", { name: node.file }));
   } catch (e) {
     done();
-    return toast(`Couldn't open the file: ${e instanceof Error ? e.message : e}`, { label: "Other app", run: () => void openStoredFile(node.file!) });
+    return toast(tr("Couldn't open the file: {0}", e instanceof Error ? e.message : e), { label: tr("Other app"), run: () => void openStoredFile(node.file!) });
   }
   const wanted = node.highlights?.find((x) => x.id === highlightId);
   const start = wanted?.page ?? places().find((p) => p[0] === id)?.[1] ?? 1;
   let view: View | null = null;
   const m = openModal(node.title, { wide: true, className: "reader-modal doc-modal", onClose: () => view?.close() });
-  const where = h("input.doc-page", { type: "number", min: "1", value: String(start), "aria-label": "Page" });
+  const where = h("input.doc-page", { type: "number", min: "1", value: String(start), "aria-label": tr("Page") });
   const onPage = (page: number) => {
     where.value = String(page);
     const c = view?.contents.filter((x) => x.page <= page).pop();
     contents.value = c ? String(view!.contents.indexOf(c)) : "";
     rememberPlace(id, page);
   };
-  const contents = h("select.doc-contents", { "aria-label": "Contents", title: "Contents" });
+  const contents = h("select.doc-contents", { "aria-label": tr("Contents"), title: tr("Contents") });
   try {
     view = /\.pdf$/i.test(node.file) ? await pdfView(m, id, bytes, start, onPage) : epubView(m, id, bytes, start, onPage);
   } catch (e) {
     m.close();
-    const why = (e as Error)?.name === "PasswordException" ? "it is protected with a password" : e instanceof Error ? e.message : String(e);
-    return toast(`Couldn't show the file: ${why}`, { label: "Other app", run: () => void openStoredFile(node.file!) });
+    const why = (e as Error)?.name === "PasswordException" ? tr("it is protected with a password") : e instanceof Error ? e.message : String(e);
+    return toast(tr("Couldn't show the file: {0}", why), { label: tr("Other app"), run: () => void openStoredFile(node.file!) });
   } finally {
     done();
   }
@@ -94,16 +95,16 @@ export async function openDocument(id: string, highlightId?: string): Promise<vo
   const step = (by: number) => v.goTo(Math.min(v.pages, Math.max(1, Number(where.value) + by)));
   where.max = String(v.pages);
   where.addEventListener("change", () => v.goTo(Math.min(v.pages, Math.max(1, Math.floor(Number(where.value)) || 1))));
-  contents.append(h("option", { value: "", textContent: "Contents", disabled: true }), ...v.contents.map((c, i) => h("option", { value: String(i), textContent: c.title })));
+  contents.append(h("option", { value: "", textContent: tr("Contents"), disabled: true }), ...v.contents.map((c, i) => h("option", { value: String(i), textContent: c.title })));
   contents.hidden = !v.contents.length;
   contents.addEventListener("change", () => v.goTo(v.contents[Number(contents.value)].page));
   const button = (text: string, title: string, run: () => void) => h("button.btn.secondary.doc-btn", { type: "button", textContent: text, title, "aria-label": title, onclick: run });
   m.footer.append(
     contents,
-    h("span.doc-pages", {}, button("‹", "Previous page", () => step(-1)), where, h("span.muted", { textContent: `of ${v.pages}` }), button("›", "Next page", () => step(1))),
-    ...(v.zoom ? [h("span.doc-zoom", {}, button("−", "Smaller", () => v.zoom!(1 / 1.2)), button("+", "Larger", () => v.zoom!(1.2)))] : []),
-    h("button.btn.secondary", { type: "button", textContent: "Other app", title: "Open the file in another app", onclick: () => void openStoredFile(node.file!) }),
-    ...(isWebUrl(node.url) ? [h("button.btn.secondary", { type: "button", textContent: "Open original", onclick: () => void openLink(node.url) })] : []),
+    h("span.doc-pages", {}, button("‹", tr("Previous page"), () => step(-1)), where, h("span.muted", { textContent: tr("of {0}", v.pages) }), button("›", tr("Next page"), () => step(1))),
+    ...(v.zoom ? [h("span.doc-zoom", {}, button("−", tr("Smaller"), () => v.zoom!(1 / 1.2)), button("+", tr("Larger"), () => v.zoom!(1.2)))] : []),
+    h("button.btn.secondary", { type: "button", textContent: tr("Other app"), title: tr("Open the file in another app"), onclick: () => void openStoredFile(node.file!) }),
+    ...(isWebUrl(node.url) ? [h("button.btn.secondary", { type: "button", textContent: tr("Open original"), onclick: () => void openLink(node.url) })] : []),
   );
   onPage(start);
   if (wanted) void showMark(m.body, wanted.id);
@@ -136,7 +137,7 @@ function epubView(m: ModalHandle, id: string, bytes: Uint8Array, start: number, 
     }
     m.body.scrollTop = 0;
   };
-  const next = h("button.btn.secondary.doc-next", { type: "button", textContent: "Next chapter", onclick: () => goTo(page + 1) });
+  const next = h("button.btn.secondary.doc-next", { type: "button", textContent: tr("Next chapter"), onclick: () => goTo(page + 1) });
   m.body.append(body, next);
   body.addEventListener("click", (e) => {
     const a = (e.target as HTMLElement).closest("a");

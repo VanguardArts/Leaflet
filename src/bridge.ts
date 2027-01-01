@@ -31,6 +31,7 @@ import { confirmDialog } from "./ui";
 import { domainOf, isWebUrl, normalizeUrl } from "./urls";
 import { folderOptions } from "./dialogs";
 import { allBookmarks } from "./model";
+import { locale, tr } from "./i18n";
 
 type Params = Record<string, any>;
 
@@ -257,11 +258,11 @@ const methods: Record<string, (p: Params) => unknown> = {
   importBookmarks: (p) => {
     const forest = browserTree(p.tree);
     const count = countNodes(forest).bookmarks;
-    if (count) quietImport(forest, `${str(p.name, 60) || "Browser"} bookmarks (${new Date().toLocaleDateString()})`);
+    if (count) quietImport(forest, `${str(p.name, 60) || "Browser"} bookmarks (${new Date().toLocaleDateString(locale())})`);
     return { imported: count };
   },
   pair: async (p) => ({
-    result: await confirmDialog("Connect a browser", `${str(p.name, 60)} wants to connect to Leaflet. It will be able to read and change your bookmarks.\n\nOnly allow it if you just asked for this and the extension shows the code ${str(p.code, 6)}.`, { confirm: "Allow" }),
+    result: await confirmDialog(tr("Connect a browser"), `${tr("{0} wants to connect to Leaflet. It will be able to read and change your bookmarks.", str(p.name, 60))}\n\n${tr("Only allow it if you just asked for this and the extension shows the code {0}.", str(p.code, 6))}`, { confirm: tr("Allow") }),
   }),
 };
 

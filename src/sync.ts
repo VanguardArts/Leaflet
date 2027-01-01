@@ -8,6 +8,7 @@ import { allBookmarks, countNodes } from "./model";
 import { adoptLibrary, libraryReadable, libraryVersion, notify, saveSettings, state } from "./store";
 import { capture, emptyDoc, materialize, merge, parseDoc, sameLibrary, type SyncDoc } from "./sync-merge";
 import { h, openModal, toast } from "./ui";
+import { locale, tr } from "./i18n";
 
 const DEVICE_KEY = "leaflet.deviceId";
 const EVERY_MS = 30_000;
@@ -121,9 +122,9 @@ export async function turnSyncOff(): Promise<void> {
 async function pickFolder(): Promise<{ folder: string; name: string } | null> {
   if (isAndroid()) {
     const { uri, name } = await native<{ uri?: string | null; name?: string | null }>("pick_folder");
-    return uri ? { folder: uri, name: name || "the folder you chose" } : null;
+    return uri ? { folder: uri, name: name || tr("the folder you chose") } : null;
   }
-  const folder = await openDialog({ directory: true, title: "Choose a folder that your devices share" });
+  const folder = await openDialog({ directory: true, title: tr("Choose a folder that your devices share") });
   return typeof folder === "string" ? { folder, name: folder } : null;
 }
 
@@ -136,7 +137,7 @@ export async function turnSyncOn(): Promise<boolean> {
   try {
     [files] = await readFolder(folder, {});
   } catch (e) {
-    toast(`Couldn't use that folder: ${e}`);
+    toast(tr("Couldn't use that folder: {0}", e));
     return false;
   }
   const docs = files.map((f) => parseDoc(f.text)).filter((d): d is SyncDoc => !!d);
@@ -154,27 +155,27 @@ export async function turnSyncOn(): Promise<boolean> {
   state.settings.syncFolderName = name;
   saveSettings();
   await syncNow();
-  if (syncStatus.error) toast(`Sync problem: ${syncStatus.error}`);
-  else toast("Sync is on");
+  if (syncStatus.error) toast(tr("Sync problem: {0}", syncStatus.error));
+  else toast(tr("Sync is on"));
   return true;
 }
 
 function chooseFirstSync(here: number, there: number): Promise<"replace" | "merge" | null> {
   return new Promise((resolve) => {
     let result: "replace" | "merge" | null = null;
-    const m = openModal("This folder already has a Leaflet library", { onClose: () => resolve(result) });
+    const m = openModal(tr("This folder already has a Leaflet library"), { onClose: () => resolve(result) });
     const pick = (r: "replace" | "merge") => () => {
       result = r;
       m.close();
     };
     m.body.append(
-      h("p", { textContent: `The folder holds ${there.toLocaleString()} bookmarks. This device has ${here.toLocaleString()}.` }),
-      h("p.muted", { textContent: "Use the folder's library if both started from the same bookmarks: keeping both would give you two of everything. A daily backup of this device's library stays in Settings → Backups." }),
+      h("p", { textContent: tr("The folder holds {0} bookmarks. This device has {1}.", there.toLocaleString(locale()), here.toLocaleString(locale())) }),
+      h("p.muted", { textContent: tr("Use the folder's library if both started from the same bookmarks: keeping both would give you two of everything. A daily backup of this device's library stays in Settings → Backups.") }),
     );
     m.footer.append(
-      h("button.btn.secondary", { type: "button", textContent: "Cancel", onclick: () => m.close() }),
-      h("button.btn.secondary", { type: "button", textContent: "Keep both", onclick: pick("merge") }),
-      h("button.btn.primary", { type: "button", textContent: "Use the folder's library", onclick: pick("replace") }),
+      h("button.btn.secondary", { type: "button", textContent: tr("Cancel"), onclick: () => m.close() }),
+      h("button.btn.secondary", { type: "button", textContent: tr("Keep both"), onclick: pick("merge") }),
+      h("button.btn.primary", { type: "button", textContent: tr("Use the folder's library"), onclick: pick("replace") }),
     );
   });
 }
