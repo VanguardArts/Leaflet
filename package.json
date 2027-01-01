@@ -1,7 +1,7 @@
 {
   "name": "leaflet",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Leaflet — Your little corner of the internet. A free and open-source bookmark manager by Vanguard Arts SRL.",
   "type": "module",
   "license": "GPL-3.0-or-later",
@@ -12,7 +12,8 @@
     "tauri": "tauri",
     "test": "vitest run",
     "check": "tsc --noEmit && tsc --noEmit -p extension && vitest run",
-    "extension": "node extension/build.mjs"
+    "extension": "node extension/build.mjs",
+    "extension:sign": "extension/sign.sh"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

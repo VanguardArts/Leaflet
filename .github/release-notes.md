@@ -18,9 +18,13 @@ Download the installer for your platform from the assets below.
 - **`.deb`** — Debian / Ubuntu / Mint: `sudo apt install ./Leaflet_*_amd64.deb`
 - **`.rpm`** — Fedora / RHEL / openSUSE: `sudo dnf install ./Leaflet-*.x86_64.rpm`
 
+### 🤖 Android
+- **`android-arm64.apk`** — Android 7 and later. Open it on the phone and allow the
+  install. See [Leaflet on Android](https://github.com/VanguardArts/Leaflet/blob/{{TAG}}/docs/android.md).
+
 ### 🧩 Browser extension
 - **`chrome-extension.zip`** for Chrome, Edge, Brave and other Chromium browsers,
-  **`firefox-extension.zip`** for Firefox. See
+  **`firefox-extension.xpi`** for Firefox 140 and later, signed by Mozilla. See
   [how to install it](https://github.com/VanguardArts/Leaflet/blob/{{TAG}}/extension/README.md).
 
 **Usage** — see the [README](https://github.com/VanguardArts/Leaflet#readme).

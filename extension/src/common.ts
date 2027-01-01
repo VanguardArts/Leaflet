@@ -13,6 +13,8 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
   return e;
 }
 
+export const firefox = chrome.runtime.getURL("").startsWith("moz-");
+
 export function browserName(): string {
   const ua = navigator.userAgent;
   const name = /Firefox\//.test(ua) ? "Firefox" : /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Vivaldi/.test(ua) ? "Vivaldi" : "brave" in navigator ? "Brave" : "Chrome";

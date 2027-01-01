@@ -30,7 +30,7 @@ jobs:
       - name: Build the browser extension
         run: |
           npm run extension
-          npx --yes web-ext@10 lint -s extension/dist/firefox
+          npx --yes web-ext@10 lint --self-hosted -s extension/dist/firefox
       - uses: actions/upload-artifact@v4
         with:
           name: browser-extension
@@ -111,7 +111,7 @@ jobs:
         run: |
           npm ci
           npm run extension
-          gh release upload "$GITHUB_REF_NAME" extension/dist/*.zip
+          gh release upload "$GITHUB_REF_NAME" extension/dist/*_chrome-extension.zip
 
   release:
     needs: draft
@@ -172,6 +172,9 @@ jobs:
           releaseBody: "What's new: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
           args: ${{ matrix.args }}
 
+  # The Android app and the Firefox extension are signed by the maintainer, not
+  # here, and attached to the draft by hand (see CONTRIBUTING.md). Until they
+  # are, this job fails and the release stays a draft: attach them and re-run it.
   publish:
     needs: [draft, release]
     runs-on: ubuntu-latest
@@ -185,7 +188,7 @@ jobs:
         run: |
           gh api "$RELEASE" > release.json
           jq -r '.assets[].name' release.json | sort | tee names.txt
-          for ext in .msi -setup.exe _aarch64.dmg _x64.dmg .AppImage .deb .rpm chrome-extension.zip firefox-extension.zip; do
+          for ext in .msi -setup.exe _aarch64.dmg _x64.dmg .AppImage .deb .rpm chrome-extension.zip firefox-extension.xpi firefox-updates.json _android-arm64.apk; do
             grep -q -- "$ext\$" names.txt || { echo "::error::no $ext file"; exit 1; }
           done
           asset=$(jq -r '.assets[] | select(.name == "latest.json") | .id' release.json)

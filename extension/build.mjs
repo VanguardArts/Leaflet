@@ -10,6 +10,12 @@ const root = resolve(ext, "..");
 const { version } = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
 const icons = Object.fromEntries([16, 32, 48, 128].map((s) => [s, `icons/${s}.png`]));
 
+// Attached to each release next to the signed .xpi; written by sign.sh.
+const UPDATES = "https://github.com/VanguardArts/Leaflet/releases/latest/download/firefox-updates.json";
+// Mozilla counts everything that leaves the browser, and Leaflet is another
+// program, even though it runs on the same computer.
+const DATA = { required: ["browsingActivity", "websiteContent", "searchTerms"], optional: ["bookmarksInfo"] };
+
 const manifest = (target) => ({
   manifest_version: 3,
   name: "Leaflet Bookmarks",
@@ -32,7 +38,7 @@ const manifest = (target) => ({
     highlight: { suggested_key: { default: "Alt+Shift+H" }, description: "Highlight the selected text" },
   },
   ...(target === "firefox"
-    ? { browser_specific_settings: { gecko: { id: "leaflet@vanguardarts.vip", strict_min_version: "140.0", data_collection_permissions: { required: ["none"] } } } }
+    ? { browser_specific_settings: { gecko: { id: "leaflet@vanguardarts.vip", strict_min_version: "140.0", update_url: UPDATES, data_collection_permissions: DATA } } }
     : { minimum_chrome_version: "116" }),
 });
 

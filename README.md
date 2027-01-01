@@ -31,7 +31,7 @@ leaf on your own tree of the internet.
 
 ## 📦 Install
 
-Prebuilt installers for **Windows, macOS, and Linux** are published on the
+Prebuilt installers for **Windows, macOS, Linux, and Android** are published on the
 [**Releases**](https://github.com/VanguardArts/Leaflet/releases) page.
 
 ### 🪟 Windows
@@ -66,8 +66,9 @@ Settings → Privacy & Security).
   ```
 
 ### 🤖 Android
-The Android app (Android 7 and later) is **in development and not in a release
-yet**. You can [build it yourself](CONTRIBUTING.md#android) today. See
+Download **`Leaflet_…_android-arm64.apk`** on the phone and open it. Android asks
+you to allow installs from the app you downloaded it with. It needs Android 7 or
+later and a 64-bit ARM processor, which nearly all recent phones have. See
 [Leaflet on Android](docs/android.md) for what it does and how to sync it.
 
 Prefer to build it yourself? See [Getting started](#-getting-started).
@@ -80,8 +81,10 @@ Prefer to build it yourself? See [Getting started](#-getting-started).
 
 Save pages, links, open tabs and highlights from **Chrome, Edge, Brave and other
 Chromium browsers**, or from **Firefox 140+**. The extension works with Leaflet
-0.6.0 and later and is attached to each release. It is not in the browser stores
-yet, so see [the extension guide](extension/README.md) for how to install it.
+0.6.0 and later and is attached to each release. The Firefox
+version is signed by Mozilla and updates itself. The extension is not listed in
+the browser stores yet, so see [the extension guide](extension/README.md) for how
+to install it.
 
 The extension talks only to the Leaflet app on the same computer, and only after
 you approve that browser in Leaflet. If Leaflet is closed, what you save waits in
@@ -327,8 +330,8 @@ your platform. This **permanently removes your library and its backups**. A
 </table>
 
 <p align="center">
-  <img src="docs/screenshots/android.png" alt="Leaflet — Android app (in development)" width="560" /><br />
-  <sub>The Android app, in development</sub>
+  <img src="docs/screenshots/android.png" alt="Leaflet — Android app" width="560" /><br />
+  <sub>The Android app</sub>
 </p>
 
 <sub>Screenshots show a small set of generic sample bookmarks — never any real

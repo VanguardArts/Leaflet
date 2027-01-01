@@ -5,8 +5,9 @@ computer. It needs Leaflet 0.6.0 or later.
 
 ## Install
 
-The extension is not in the browser stores yet. Download the file for your
-browser from [Releases](https://github.com/VanguardArts/Leaflet/releases/latest).
+Download the file for your browser from
+[Releases](https://github.com/VanguardArts/Leaflet/releases/latest). The extension
+is not listed in the browser stores yet.
 
 ### Chrome, Edge, Brave, Vivaldi, Opera
 
@@ -19,15 +20,17 @@ extension's card.
 
 ### Firefox 140 or later
 
-Firefox installs an extension permanently only if Mozilla has signed it, and this
-one isn't signed yet. Until then:
+1. Download `Leaflet_…_firefox-extension.xpi` from Leaflet 0.8.0 or later. Mozilla
+   has signed it. The `.zip` of earlier releases is unsigned, so Firefox says it
+   could not be verified.
+2. Open `about:addons`, press the gear and choose **Install Add-on From File**.
+3. Select the file and confirm.
 
-- **To try it:** open `about:debugging#/runtime/this-firefox`, choose **Load
-  Temporary Add-on**, and select `Leaflet_…_firefox-extension.zip`. Firefox
-  removes it when you close the browser.
-- **To keep it:** in Firefox Developer Edition or ESR, set
-  `xpinstall.signatures.required` to `false` in `about:config`, then install the
-  zip from `about:addons` → gear → **Install Add-on From File**.
+Firefox lists the data the extension handles: browsing activity, website content
+and search terms. Mozilla asks for this because Leaflet is a separate program from
+the browser. The data goes to Leaflet on your computer and nowhere else.
+
+New versions install by themselves, unless you turned off add-on updates.
 
 ## Connect
 
@@ -50,7 +53,8 @@ You can change the shortcuts in your browser's extension settings.
 
 ## Privacy
 
-- The extension contacts only `127.0.0.1`, which is your own computer.
+- The extension sends data only to `127.0.0.1`, which is your own computer. Firefox
+  itself asks GitHub for new versions.
 - It reads a page only when you save or highlight it. Reading pages as you browse,
   to show your highlights again, is off until you turn it on.
 - Saving a page sends its content to Leaflet, which keeps a readable copy. To
@@ -65,4 +69,11 @@ npm install
 npm run extension
 ```
 
-The results are in `extension/dist/`.
+The results are in `extension/dist/`, one folder for each browser and a zip of
+each. This needs Node.js 20 or later, npm and `zip`, on Linux or macOS. The code is
+bundled with esbuild but not minified.
+
+Only Mozilla can sign the Firefox version. See
+[CONTRIBUTING.md](../CONTRIBUTING.md#signed-files). To try an unsigned build, open
+`about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and
+select the zip. Firefox removes it when you close the browser.

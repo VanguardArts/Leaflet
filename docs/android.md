@@ -1,10 +1,19 @@
 # Leaflet on Android
 
-> The Android app is in development and not in a release yet. You can
-> [build it yourself](../CONTRIBUTING.md#android).
+Leaflet for Android works on its own or together with Leaflet on your computers.
 
-It needs Android 7 or later and works on its own or together with Leaflet on your
-computers.
+## Installing
+
+1. On the phone, download `Leaflet_…_android-arm64.apk` from
+   [Releases](https://github.com/VanguardArts/Leaflet/releases/latest). It needs
+   Android 7 or later and a 64-bit ARM processor, which nearly all recent phones
+   have.
+2. Open it. Android asks you to allow installs from the app you downloaded it with.
+
+To update, install the new version over the old one. Your library stays.
+
+It is not on Google Play. For other processors, you can
+[build it yourself](../CONTRIBUTING.md#android).
 
 ## Saving links
 
@@ -36,6 +45,10 @@ field.
 
 Apps that only list their files online, such as Google Drive, may not offer their
 folders to other apps, or only slowly. Leaflet has not been tested with them.
+
+This is the first release of the Android app. Syncing was tested by copying the
+folder between a computer and an emulated phone, not through Syncthing itself, so
+keep a backup at first.
 
 ## Reminders
 

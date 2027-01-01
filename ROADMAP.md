@@ -6,10 +6,10 @@ replaces Raindrop for you.
 
 ## Compared with Raindrop.io (January 2027)
 
-| Raindrop feature | Leaflet 0.7 |
+| Raindrop feature | Leaflet 0.8 |
 | --- | --- |
 | Collections, tags, notes, favorites, layouts, bulk editing | ✅ |
-| Browser extension, keyboard shortcuts, address bar search | ✅ Chromium and Firefox. Not in the stores yet |
+| Browser extension, keyboard shortcuts, address bar search | ✅ Chromium and Firefox (signed by Mozilla). Not in the stores yet |
 | Highlights | ✅ with notes |
 | Permanent copies of pages (Pro) | ✅ readable and exact copies |
 | Search inside pages (Pro) | ✅ for pages with a saved copy, and inside PDF, EPUB and office files. Not video transcripts |
@@ -20,7 +20,7 @@ replaces Raindrop for you.
 | Tag and collection suggestions (Pro: AI) | ✅ from your own library, without AI |
 | Sync between devices | ✅ through a folder you share |
 | Public pages | ✅ as a web page you upload yourself |
-| Mobile apps | 🚧 Android in development ([details](docs/android.md)). No iPhone app |
+| Mobile apps | ✅ [Android](docs/android.md). No iPhone app |
 | Web app | ❌ |
 | Collaboration on shared collections | ❌ |
 | AI assistant and semantic search (Pro) | Assistants you connect yourself, over MCP. No semantic search |
@@ -29,7 +29,7 @@ replaces Raindrop for you.
 
 ## Next
 - **Extension in the stores**: Chrome Web Store and Firefox Add-ons.
-- **Android app**: a first release with signed APKs.
+- **Android app**: updates from inside the app.
 - **Code signing** for Windows and macOS builds.
 
 ## Later

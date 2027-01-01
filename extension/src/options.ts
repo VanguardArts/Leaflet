@@ -1,4 +1,4 @@
-import { $, ask, browserName } from "./common";
+import { $, ask, browserName, firefox } from "./common";
 
 const SITES = { origins: ["https://*/*", "http://*/*"] };
 
@@ -48,7 +48,9 @@ $("on-pages").onchange = async () => {
 };
 
 $("import").onclick = async () => {
-  if (!(await chrome.permissions.request({ permissions: ["bookmarks"] }))) return;
+  // Firefox also asks about the data itself; Chromium does not know that field.
+  const wanted = { permissions: ["bookmarks"], ...(firefox ? { data_collection: ["bookmarksInfo"] } : {}) };
+  if (!(await chrome.permissions.request(wanted as chrome.permissions.Permissions))) return;
   show("import-message", "Importing…");
   try {
     const { imported } = await ask("importBookmarks", { name: browserName().split(" ")[0] });

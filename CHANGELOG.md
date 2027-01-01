@@ -6,14 +6,22 @@ All notable changes to Leaflet are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
 ### Added
-- **Android app** (in development, built from source for now): the whole library on
-  your phone, a **Save to Leaflet** entry in the Share menu, saved and exact
-  copies, highlights, files, and reminders that appear when Leaflet is closed.
-  It syncs with your computers through the same shared folder. See
-  [docs/android.md](docs/android.md).
+- **Android app**, the first release: the whole library on your phone, a **Save to
+  Leaflet** entry in the Share menu, saved and exact copies, highlights, files, and
+  reminders that appear when Leaflet is closed. It syncs with your computers
+  through the same shared folder. See [docs/android.md](docs/android.md).
+
+### Changed
+- The Firefox extension updates itself from now on.
+- The Firefox extension states which data it handles. Nothing new is sent: it
+  still goes only to Leaflet on your computer.
 
 ### Fixed
+- **Firefox installs the extension.** Mozilla now signs it. Before, Firefox refused
+  it because it could not be verified.
 - **Save a readable copy of new bookmarks** now also applies to links added in the
   app. Before, it worked only for pages saved with the browser extension.
 - PDF text can be read on systems with an older WebView.

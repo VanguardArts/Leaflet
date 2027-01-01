@@ -123,6 +123,25 @@ add a `CHANGELOG.md` entry, merge, then push a `vX.Y.Z` tag. CI builds every
 platform into a draft and publishes it once all installers and the signed
 `latest.json` are present.
 
+### Signed files
+
+The Firefox extension and the Android app are signed by the maintainer, and the
+release stays a draft until they are attached. On the commit you will tag:
+
+1. `npm run extension:sign` sends the extension and its source to Mozilla and waits.
+   It asks once for an API key from
+   [addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/).
+   Mozilla signs each version number once and usually answers within minutes, but
+   it can take a day, so do this before you push the tag.
+2. Build the Android app (`npm run tauri android build -- --target aarch64 --apk`),
+   then sign it with `zipalign -P 16 -f 4` and `apksigner sign`. Always use the same
+   key, or phones refuse the update.
+3. Push the tag, then attach the files:
+   `gh release upload vX.Y.Z extension/signed/* Leaflet_X.Y.Z_android-arm64.apk`.
+   If the **publish** job ran before that, re-run it.
+
+### Updater key
+
 Updates are signed. The public key is `plugins.updater.pubkey` in
 `src-tauri/tauri.conf.json`; the private key is the `TAURI_SIGNING_PRIVATE_KEY`
 repository secret, and the maintainer keeps an offline copy. **If that key is

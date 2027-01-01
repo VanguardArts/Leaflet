@@ -2,6 +2,7 @@
 // place that talks to the app.
 
 import { call, change, flushQueue, load, NotConnected, Offline, pair, store, type Info, type Saved } from "./api";
+import { firefox } from "./common";
 
 type Tab = chrome.tabs.Tab;
 const isWeb = (url?: string): url is string => /^https?:/i.test(url ?? "");
@@ -179,7 +180,6 @@ chrome.commands.onCommand.addListener((command, tab) => {
 });
 
 const xml = (s: string) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const firefox = chrome.runtime.getURL("").startsWith("moz-");
 
 chrome.omnibox.setDefaultSuggestion({ description: "Search your Leaflet bookmarks" });
 chrome.omnibox.onInputChanged.addListener((query, suggest) => {
