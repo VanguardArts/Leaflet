@@ -38,7 +38,7 @@ describe("query language", () => {
       { field: "text", value: "async book", negate: false },
       { field: "tag", value: "web", negate: false, literal: "#web" },
       { field: "tag", value: "two words", negate: false, literal: 'tag:"two words"' },
-      { field: "site", value: "x.com", negate: true },
+      { field: "site", value: "x.com", negate: true, literal: 'rust "async book" #web tag:"two words" -site:x.com is:fav' },
       { field: "is", value: "fav", negate: false, literal: "is:fav" },
     ]);
   });
@@ -72,6 +72,14 @@ describe("searching for a title as it is written", () => {
     expect(m("HY USMLE Q #1402 \u2013 Immuno")).toBe(false);
     const c = makeBookmark("Don\u2019t panic: \u201cthe\u00a0guide\u201d note:well", "https://x.test");
     for (const q of ["don't panic", "don\u2019t", '"the guide"', "\u201cthe guide\u201d", "panic note:well"]) expect([q, m(q, c)]).toEqual([q, true]);
+  });
+
+  it("finds a title with a word that looks excluded", () => {
+    const c = makeBookmark("Some Song -Live- \u2764 Session", "https://x.test");
+    expect(m("Some Song -Live- \u2764 Session", c)).toBe(true);
+    expect(m("song -live", c)).toBe(true); // as written in the title
+    expect(m("session -live", c)).toBe(false);
+    expect(m("-live", c)).toBe(false);
   });
 
   it("keeps filters strict on their own", () => {

@@ -32,7 +32,10 @@ export interface Term {
   field: TermField;
   value: string;
   negate: boolean;
-  /** A filter as typed, which also matches as text next to plain words. */
+  /**
+   * Next to plain words: a filter as typed, which also matches as text, or for
+   * an excluded term the whole query, which a title may contain as it is.
+   */
   literal?: string;
 }
 
@@ -73,6 +76,7 @@ export function parseQuery(q: string): Term[] {
       negate = true;
       tok = tok.slice(1);
     }
+    const typed = fold(tok);
     tok = SAME[tok.toLowerCase()] ?? tok.replace(/^lastupdate:/i, "updated:");
     let field: TermField = "text";
     let value = tok;
@@ -87,7 +91,8 @@ export function parseQuery(q: string): Term[] {
     value = value.replace(/^"|"$/g, "").trim().toLowerCase();
     if (field === "text") value = fold(value);
     if (!value) continue;
-    terms.push(field === "text" || field === "match" || negate ? { field, value, negate } : { field, value, negate, literal: fold(tok) });
+    if (negate) terms.push({ field, value, negate, literal: fold(q.trim()) });
+    else terms.push(field === "text" || field === "match" ? { field, value, negate } : { field, value, negate, literal: typed });
   }
   // On its own, a filter is only a filter.
   if (!terms.some((t) => t.field === "text" && !t.negate)) for (const t of terms) delete t.literal;
@@ -223,7 +228,9 @@ export function matchNode(node: Node, terms: Term[], ctx: MatchContext): boolean
   let found = false;
   for (const term of terms) {
     if (term.field === "match") continue;
-    const hit = testTerm(node, term, ctx) || (!!term.literal && inText(node, term.literal));
+    const hit = term.negate
+      ? testTerm(node, term, ctx) && !(term.literal && fold(node.title).includes(term.literal))
+      : testTerm(node, term, ctx) || (!!term.literal && inText(node, term.literal));
     if (any && !term.negate) {
       wanted = true;
       found ||= hit;

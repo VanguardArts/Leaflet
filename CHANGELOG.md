@@ -45,7 +45,8 @@ extension changes below reach Firefox when Mozilla has reviewed the new version.
 
 ### Fixed
 - Searching for a title that contains `#`, such as "Question #12 – Heart", now finds
-  it. `#12` used to mean only the tag "12".
+  it. `#12` used to mean only the tag "12". The same goes for titles with a word
+  such as "-Live", which used to exclude that word.
 - Typed dashes, quotes and apostrophes also find the typographic ones (– “ ” ’).
 - Counts of one no longer read "1 collections".
 
