@@ -4,11 +4,22 @@
 # installed copies read to update themselves. Attach both to the release.
 #
 #   npm run extension:sign                 submit this version and wait
+#   npm run extension:sign -- --list       the same, and publish it on
+#                                          addons.mozilla.org (see store/)
 #   npm run extension:sign -- file.xpi     use a file signed earlier, downloaded
 #                                          from addons.mozilla.org
 #
 # Mozilla signs each version number once, so run this on the commit to be tagged.
 set -euo pipefail
+channel=unlisted
+build=()
+extra=()
+if [ "${1:-}" = --list ]; then
+  shift
+  channel=listed
+  build=(-- --store)
+  extra=(--amo-metadata extension/store/listing.json)
+fi
 cd "$(dirname "$0")/.."
 
 version=$(node -p 'require("./package.json").version')
@@ -43,9 +54,9 @@ else
   # web-ext reads these itself, which keeps them out of the process list.
   export WEB_EXT_API_KEY WEB_EXT_API_SECRET
 
-  npm run --silent extension
+  npm run --silent extension "${build[@]}"
   git archive --format=zip -o "$work/source.zip" HEAD
-  npx --yes web-ext@10 sign --channel unlisted --no-input \
+  npx --yes web-ext@10 sign --channel "$channel" "${extra[@]}" --no-input \
     --source-dir extension/dist/firefox --artifacts-dir "$work/signed" \
     --upload-source-code "$work/source.zip" --approval-timeout 1800000 || {
     echo "Not signed yet. If Mozilla accepted the upload, download the signed file from" >&2

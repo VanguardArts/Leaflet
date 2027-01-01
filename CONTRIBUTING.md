@@ -125,6 +125,20 @@ add a `CHANGELOG.md` entry, merge, then push a `vX.Y.Z` tag. CI builds every
 platform into a draft and publishes it once all installers and the signed
 `latest.json` are present.
 
+### Translations
+
+Texts are in `src/locales`, one JSON file for each language, looked up by the
+English wording. The current ones were not written by native speakers, so
+corrections are welcome. To add a language:
+
+1. Copy `src/locales/de.json` to your language code and translate the values.
+   Keep `{0}` and the HTML tags. Where German has a `|`, list the plural forms of
+   your language in the order one, two, few, many, other.
+2. Add its name to `LANGUAGES` in `src/i18n.ts`.
+3. Run `npm run check`, which reports missing or broken texts.
+
+In the code, wrap texts in `tr("…")`, or `trn(n, "one", "many")` for counts.
+
 ### Signed files
 
 The Firefox extension and the Android app are signed by the maintainer, and the
@@ -135,6 +149,10 @@ release stays a draft until they are attached. On the commit you will tag:
    [addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/).
    Mozilla signs each version number once and usually answers within minutes, but
    it can take a day, so do this before you push the tag.
+   With `-- --list`, the version is also published on addons.mozilla.org, with the
+   texts in `extension/store/listing.json`. The first time, upload the screenshots
+   in that folder in the Developer Hub. Installed copies then get their updates
+   from there.
 2. Build the Android app (`npm run tauri android build -- --target aarch64 --apk`),
    then sign it with `zipalign -P 16 -f 4` and `apksigner sign`. Always use the same
    key, or phones refuse the update.

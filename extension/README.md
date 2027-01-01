@@ -48,6 +48,7 @@ Both show the same six-digit code. Allow the connection in Leaflet if they match
 | Highlight selected text | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>, or right-click it |
 | Search your bookmarks | Type `leaf` and a space in the address bar |
 | Keep Leaflet open beside the page | Side panel: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, or right-click the toolbar button |
+| Keep what is said in a video | Open its transcript on YouTube before you save |
 | Save all tabs | Toolbar button → **Save all tabs in this window** |
 | Import this browser's bookmarks | Extension settings |
 

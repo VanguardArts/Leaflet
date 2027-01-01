@@ -196,6 +196,8 @@ your platform. This **permanently removes your library and its backups**. A
   one file that contains no scripts and needs no network.
 - **Reader** with **highlights** in five colors and notes. Highlights made in the
   browser show up here, and the other way round.
+- **PDF and EPUB reader** (next release) with highlights and notes. A PDF or EPUB
+  behind a link can be saved and read the same way.
 - **Reminders** for links you want to come back to. On a
   computer they appear while Leaflet is running, and missed ones at the next
   start. On Android they also appear when Leaflet is closed.
@@ -206,7 +208,8 @@ your platform. This **permanently removes your library and its backups**. A
   `after:` / `before:` dates, `"exact phrases"` and `-negation`. Search covers
   titles, URLs, notes, descriptions, tags, highlights and the text of saved
   copies. From 0.7.0 it also looks inside PDF, EPUB, Word, PowerPoint,
-  OpenDocument and text files.
+  OpenDocument and text files. The next release adds the transcripts of videos
+  saved with the extension.
 - **Filter menu and more operators** (next release): filter by type, tag and date
   with counts, `match:or` for any of the words, `title:`, `note:`, `link:`,
   `excerpt:`, `highlight:`, `created:2024-05` and `updated:>2024`. Raindrop's own
@@ -225,6 +228,10 @@ your platform. This **permanently removes your library and its backups**. A
 - **Undo / redo** for every change (100 steps), **automatic saving** to the
   app-data folder, and **daily rotating backups** (last 14 days, restorable from
   Settings). The next release can also copy them to a second folder.
+
+**In your language** (next release)
+- English, German, Spanish and French. Leaflet follows your system, and you can
+  choose in Settings. [Add yours](CONTRIBUTING.md#translations).
 
 **Connect**
 - **Scripts and AI assistants** (0.7.0): a local API and an MCP server let tools you

@@ -1,10 +1,13 @@
 // Builds the browser extension for Chromium browsers and for Firefox.
 // Output: extension/dist/{chrome,firefox}/ and one zip of each.
+// With --store, the Firefox build is the one for addons.mozilla.org, which
+// does its own updates and refuses an update address.
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+const store = process.argv.includes("--store");
 const ext = import.meta.dirname;
 const root = resolve(ext, "..");
 const { version } = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
@@ -39,7 +42,7 @@ const manifest = (target) => ({
     panel: { suggested_key: { default: "Alt+Shift+B" }, description: "Open the side panel" },
   },
   ...(target === "firefox"
-    ? { sidebar_action: { default_panel: "panel.html", default_title: "Leaflet", default_icon: icons, open_at_install: false }, browser_specific_settings: { gecko: { id: "leaflet@vanguardarts.vip", strict_min_version: "140.0", update_url: UPDATES, data_collection_permissions: DATA } } }
+    ? { sidebar_action: { default_panel: "panel.html", default_title: "Leaflet", default_icon: icons, open_at_install: false }, browser_specific_settings: { gecko: { id: "leaflet@vanguardarts.vip", strict_min_version: "140.0", ...(store ? {} : { update_url: UPDATES }), data_collection_permissions: DATA } } }
     : { side_panel: { default_path: "panel.html" }, minimum_chrome_version: "116" }),
 });
 
@@ -59,7 +62,7 @@ for (const target of ["chrome", "firefox"]) {
     format: "iife",
     target: ["chrome116", "firefox140"],
   });
-  const zip = resolve(ext, "dist", `Leaflet_${version}_${target}-extension.zip`);
+  const zip = resolve(ext, "dist", `Leaflet_${version}_${target}-extension${store ? "-store" : ""}.zip`);
   execFileSync("zip", ["-qrX", zip, "."], { cwd: out });
   console.log(zip);
 }

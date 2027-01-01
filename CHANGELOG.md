@@ -7,6 +7,18 @@ All notable changes to Leaflet are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **Read and highlight PDF and EPUB files** inside Leaflet, with notes and five
+  colors, as on web pages. It remembers where you stopped reading.
+- **Save a copy of a PDF or EPUB behind a link.** It is kept on your computer and
+  becomes searchable.
+- **German, Spanish and French.** Leaflet follows the language of your system;
+  choose another in Settings. The browser extension is still in English.
+- **Android: updates inside the app**, with the same choice as on computers:
+  automatic checks, manual, or off. Android asks before installing.
+- **Extension: a side panel** to save, highlight and search beside the page.
+- **Extension: save with one click**, if you turn it on in its settings.
+- **Extension: video transcripts.** A transcript that is open on YouTube, or the
+  captions of an ordinary web player, is kept and searched with the saved page.
 - **Filter menu** next to the sort order: narrow any view by type, tag, date and
   more, with counts, and combine as many as you like.
 - **More search operators**: `match:or` finds any of the words instead of all,
@@ -24,6 +36,9 @@ All notable changes to Leaflet are documented here. This project follows
 - **Find in the Wayback Machine** for any bookmark, useful when its link is broken.
 - **Resizable sidebar and details panel.** Double-click the edge to reset.
 - Remove a tag from several bookmarks at once from their menu.
+
+### Fixed
+- Counts of one no longer read "1 collections".
 
 ### Changed
 - Each collection, tag and saved search remembers its own layout and order.

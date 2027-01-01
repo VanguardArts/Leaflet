@@ -15,9 +15,9 @@ next release.
 | A layout for each collection, merging collections | ✅ Next |
 | Search operators, "any of these" searches, filters with counts | ✅ Next |
 | Browser extension, keyboard shortcuts, address bar search | ✅ Chromium and Firefox (signed by Mozilla). Not in the stores yet |
-| Highlights with notes (notes: Pro) | 🟡 on web pages and saved copies. Not inside PDF and EPUB files |
+| Highlights with notes (notes: Pro) | ✅ on web pages and saved copies. In PDF and EPUB files: Next |
 | Permanent copies of pages (Pro) | ✅ readable and exact copies |
-| Search inside pages (Pro) | 🟡 pages with a saved copy, PDF, EPUB and office files. Not video transcripts |
+| Search inside pages (Pro) | 🟡 pages with a saved copy, PDF, EPUB and office files. Video transcripts open on the page: Next |
 | Search by meaning (Pro) | ❌ |
 | AI assistant (Pro) | 🟡 assistants you connect yourself, over MCP |
 | Tag and collection suggestions (Pro) | ✅ from your own library, without AI |
@@ -33,18 +33,15 @@ next release.
 | Web app | ❌ |
 | Safari extension | ❌ |
 | Public API and integrations | 🟡 local [API](docs/api.md) on your computer. No hosted integrations |
-| Ten interface languages | ❌ English only |
+| Ten interface languages | 🟡 English. German, Spanish and French: Next |
 
 ## Next
-- **Highlights inside PDF and EPUB files**, with a built-in viewer.
-- **Android app**: updates from inside the app.
-- **Extension**: a side panel, and saving with one click.
-- **Translations** of the interface.
 - **Extension on Firefox Add-ons**, so it can be found and installed from there.
+- **The browser extension in other languages.**
 
 ## Later
 - **Local search by meaning**, if it can run well without sending data anywhere.
-- **Video transcripts** in search.
+- **More languages.** See [CONTRIBUTING.md](CONTRIBUTING.md#translations).
 - **A compact density setting.**
 
 ## Not planned
