@@ -2,7 +2,7 @@
 // place that talks to the app.
 
 import { call, change, flushQueue, load, NotConnected, Offline, pair, store, type Info, type Saved } from "./api";
-import { firefox } from "./common";
+import { firefox, openPanel } from "./common";
 
 type Tab = chrome.tabs.Tab;
 const isWeb = (url?: string): url is string => /^https?:/i.test(url ?? "");
@@ -149,6 +149,7 @@ async function quietly(tab: Tab | undefined, job: Promise<unknown>): Promise<voi
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: "panel", title: "Open the side panel", contexts: ["action"] });
     chrome.contextMenus.create({ id: "page", title: "Save page to Leaflet", contexts: ["page"] });
     chrome.contextMenus.create({ id: "link", title: "Save link to Leaflet", contexts: ["link"] });
     chrome.contextMenus.create({ id: "selection", title: "Highlight in Leaflet", contexts: ["selection"] });
@@ -158,22 +159,34 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab) return;
-  if (info.menuItemId === "page") void quietly(tab, saveTab(tab));
+  if (info.menuItemId === "page") void quietly(tab, saveTab(tab, { quick: true }));
+  else if (info.menuItemId === "panel") void openPanel(tab.windowId).catch(() => {});
   else if (info.menuItemId === "selection") void quietly(tab, highlight(tab, info.selectionText));
   else if (info.menuItemId === "link") {
     const save = async () => {
       if (!isWeb(info.linkUrl)) throw new Error("Only web links can be saved");
-      const out = await change("save", { url: info.linkUrl, title: (info as { linkText?: string }).linkText });
+      const out = await change("save", { quick: true, url: info.linkUrl, title: (info as { linkText?: string }).linkText });
       await badge(tab.id, out.queued ? "…" : "✓", undefined, true);
     };
     void quietly(tab, save());
   }
 });
 
+/** Saving at once from the toolbar button: without a popup, clicks arrive here. */
+async function applyInstant(): Promise<void> {
+  await chrome.action.setPopup({ popup: (await load()).instant ? "" : "popup.html" });
+}
+void applyInstant();
+chrome.action.onClicked.addListener((tab) => void quietly(tab, saveTab(tab, { quick: true })));
+
 chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "panel") {
+    if (tab) void openPanel(tab.windowId).catch(() => {});
+    return;
+  }
   const run = async () => {
     const t = tab ?? (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
-    if (t && command === "save-page") await quietly(t, saveTab(t));
+    if (t && command === "save-page") await quietly(t, saveTab(t, { quick: true }));
     if (t && command === "highlight") await quietly(t, highlight(t));
   };
   void run();
@@ -256,8 +269,17 @@ const requests: Record<string, (m: any) => Promise<unknown>> = {
     const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((t) => isWeb(t.url));
     return change("saveMany", { collection, items: tabs.map((t) => ({ url: t.url, title: t.title })) });
   },
+  /** Bookmarks for the side panel: the newest ones, or what matches. */
+  async find({ query }) {
+    const { results } = await call<{ results: Saved[] }>(query ? "search" : "list", { ...(query ? { query } : {}), limit: 60 });
+    return results;
+  },
+  async setInstant({ on }) {
+    await store({ instant: on });
+    await applyInstant();
+  },
   async status() {
-    const { token, onPages, queue = [] } = await load();
+    const { token, onPages, instant, queue = [] } = await load();
     let state = token ? "connected" : "unpaired";
     if (token) {
       await call("info").catch((e) => {
@@ -265,7 +287,7 @@ const requests: Record<string, (m: any) => Promise<unknown>> = {
       });
     }
     if (state === "connected") await flushQueue();
-    return { state, onPages: !!onPages, waiting: queue.length };
+    return { state, onPages: !!onPages, instant: !!instant, waiting: queue.length };
   },
   async pair({ name, code }) {
     await pair(name, code);

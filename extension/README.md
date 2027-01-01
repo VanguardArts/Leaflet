@@ -43,9 +43,11 @@ Both show the same six-digit code. Allow the connection in Leaflet if they match
 | --- | --- |
 | Save with a collection, tags and a note | Toolbar button or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> |
 | Save at once | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, or right-click the page |
+| Save with one click | Turn on **Save with one click** in the extension settings |
 | Save a link | Right-click it |
 | Highlight selected text | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>, or right-click it |
 | Search your bookmarks | Type `leaf` and a space in the address bar |
+| Keep Leaflet open beside the page | Side panel: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, or right-click the toolbar button |
 | Save all tabs | Toolbar button → **Save all tabs in this window** |
 | Import this browser's bookmarks | Extension settings |
 
@@ -56,7 +58,8 @@ You can change the shortcuts in your browser's extension settings.
 - The extension sends data only to `127.0.0.1`, which is your own computer. Firefox
   itself asks GitHub for new versions.
 - It reads a page only when you save or highlight it. Reading pages as you browse,
-  to show your highlights again, is off until you turn it on.
+  to show your highlights again or to save from the side panel, is off until you turn
+  it on.
 - Saving a page sends its content to Leaflet, which keeps a readable copy. To
   save only the link, turn off **Save a readable copy of new bookmarks** in
   Leaflet's settings. With **Also keep an exact copy** on, the page's layout is

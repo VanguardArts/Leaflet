@@ -26,7 +26,7 @@ const manifest = (target) => ({
   action: { default_popup: "popup.html", default_title: "Save to Leaflet", default_icon: icons },
   options_ui: { page: "options.html", open_in_tab: true },
   background: target === "firefox" ? { scripts: ["background.js"] } : { service_worker: "background.js" },
-  permissions: ["activeTab", "alarms", "contextMenus", "scripting", "storage"],
+  permissions: ["activeTab", "alarms", "contextMenus", "scripting", ...(target === "firefox" ? [] : ["sidePanel"]), "storage"],
   host_permissions: ["http://127.0.0.1/*"],
   optional_permissions: ["bookmarks", "tabs"],
   optional_host_permissions: ["https://*/*", "http://*/*"],
@@ -36,10 +36,11 @@ const manifest = (target) => ({
     _execute_action: { suggested_key: { default: "Alt+Shift+L" } },
     "save-page": { suggested_key: { default: "Alt+Shift+S" }, description: "Save this page" },
     highlight: { suggested_key: { default: "Alt+Shift+H" }, description: "Highlight the selected text" },
+    panel: { suggested_key: { default: "Alt+Shift+B" }, description: "Open the side panel" },
   },
   ...(target === "firefox"
-    ? { browser_specific_settings: { gecko: { id: "leaflet@vanguardarts.vip", strict_min_version: "140.0", update_url: UPDATES, data_collection_permissions: DATA } } }
-    : { minimum_chrome_version: "116" }),
+    ? { sidebar_action: { default_panel: "panel.html", default_title: "Leaflet", default_icon: icons, open_at_install: false }, browser_specific_settings: { gecko: { id: "leaflet@vanguardarts.vip", strict_min_version: "140.0", update_url: UPDATES, data_collection_permissions: DATA } } }
+    : { side_panel: { default_path: "panel.html" }, minimum_chrome_version: "116" }),
 });
 
 rmSync(resolve(ext, "dist"), { recursive: true, force: true });
@@ -47,6 +48,8 @@ for (const target of ["chrome", "firefox"]) {
   const out = resolve(ext, "dist", target);
   mkdirSync(out, { recursive: true });
   cpSync(resolve(ext, "static"), out, { recursive: true });
+  // The side panel is the popup with a search page next to the form.
+  writeFileSync(resolve(out, "panel.html"), readFileSync(resolve(out, "popup.html"), "utf8").replace('class="popup"', 'class="popup panel"'));
   cpSync(resolve(root, "LICENSE"), resolve(out, "LICENSE"));
   writeFileSync(resolve(out, "manifest.json"), JSON.stringify(manifest(target), null, 2) + "\n");
   await build({

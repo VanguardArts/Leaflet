@@ -34,7 +34,7 @@ textarea { resize: vertical; min-height: 54px; }
 .row .spacer { flex: 1; }
 #message:empty { display: none; }
 #message { margin: 10px 0 0; color: var(--dim); }
-footer { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+footer { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
 #highlights { max-height: 170px; overflow-y: auto; margin-bottom: 10px; }
 #highlights:empty { display: none; }
 .hl { margin-bottom: 6px; padding: 6px 8px; border-left: 3px solid #f5c518; border-radius: 6px; background: var(--card); font-size: 13px; }
@@ -45,6 +45,19 @@ footer { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); 
 .dot.on { box-shadow: 0 0 0 2px var(--dim); }
 .yellow { background: #f5c518; } .green { background: #57c04a; } .blue { background: #4ea1f7; } .pink { background: #f06fa8; } .purple { background: #a77bf3; }
 .edge-green { border-color: #57c04a; } .edge-blue { border-color: #4ea1f7; } .edge-pink { border-color: #f06fa8; } .edge-purple { border-color: #a77bf3; }
+
+/* Side panel: the popup, as wide as the browser makes it */
+.popup.panel { width: auto; min-width: 240px; }
+#views { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+#views button { flex: 1; padding: 7px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--dim); cursor: pointer; }
+#views button[aria-selected="true"] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+#query { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+#results { margin-top: 8px; }
+.result { display: block; padding: 8px; border-radius: 8px; color: inherit; text-decoration: none; }
+.result:hover { background: var(--card); }
+.result :is(strong, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result strong { font-weight: 500; }
+.result span { font-size: 12px; }
 
 /* Settings page */
 .page { max-width: 620px; margin: 0 auto; padding: 40px 20px 80px; font-size: 15px; }

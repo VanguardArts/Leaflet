@@ -29,6 +29,8 @@ interface Stored {
   info?: Info;
   /** Show highlights and the saved mark on pages (needs site access). */
   onPages?: boolean;
+  /** Save with one click on the toolbar button, without the form. */
+  instant?: boolean;
 }
 
 /** Leaflet is closed, or its browser connection is switched off. */

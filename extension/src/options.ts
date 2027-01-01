@@ -1,9 +1,7 @@
-import { $, ask, browserName, firefox } from "./common";
-
-const SITES = { origins: ["https://*/*", "http://*/*"] };
+import { $, ask, browserName, firefox, SITES } from "./common";
 
 async function refresh(): Promise<void> {
-  const s = await ask<{ state: string; onPages: boolean; waiting: number }>("status");
+  const s = await ask<{ state: string; onPages: boolean; instant: boolean; waiting: number }>("status");
   $("state").textContent = {
     connected: "Connected to Leaflet",
     offline: "Connected, but Leaflet is closed or its browser connection is off",
@@ -13,6 +11,7 @@ async function refresh(): Promise<void> {
   $("waiting").textContent = s.waiting && s.state !== "connected" ? `${s.waiting} saved here, waiting for Leaflet.` : "";
   $("pair-box").hidden = s.state !== "unpaired";
   $("features").hidden = s.state === "unpaired";
+  $<HTMLInputElement>("instant").checked = s.instant;
   $<HTMLInputElement>("on-pages").checked = s.onPages && (await chrome.permissions.contains(SITES));
 }
 
@@ -38,6 +37,8 @@ $("pair").onclick = async () => {
   $("code-box").hidden = true;
   await refresh();
 };
+
+$("instant").onchange = () => void ask("setInstant", { on: $<HTMLInputElement>("instant").checked });
 
 $("on-pages").onchange = async () => {
   const box = $<HTMLInputElement>("on-pages");

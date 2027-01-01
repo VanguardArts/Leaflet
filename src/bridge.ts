@@ -150,6 +150,11 @@ const methods: Record<string, (p: Params) => unknown> = {
     if (!p.id) {
       const n = byUrl(webUrl(p.url)) ?? null;
       if (!n) return { bookmark: summary(create(p, tagList(p.tags))), created: true };
+      // Saving a page again with one click must not undo what was written here.
+      if (p.quick) {
+        if (!n.archivedAt && !n.file) void keepCopy(n.id, htmlOf(p));
+        return { bookmark: summary(n), created: false };
+      }
       p.id = n.id;
     }
     const n = existing(p.id);

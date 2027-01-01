@@ -13,6 +13,16 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
   return e;
 }
 
+/** Access to the pages the user visits, which only some features need. */
+export const SITES = { origins: ["https://*/*", "http://*/*"] };
+
+/** Must run directly in a click or shortcut, or the browser refuses it. */
+export function openPanel(windowId: number): Promise<void> {
+  // Firefox has the first, Chromium the second.
+  const api = chrome as unknown as { sidebarAction?: { open(): Promise<void> }; sidePanel: typeof chrome.sidePanel };
+  return api.sidebarAction ? api.sidebarAction.open() : api.sidePanel.open({ windowId });
+}
+
 export const firefox = chrome.runtime.getURL("").startsWith("moz-");
 
 export function browserName(): string {

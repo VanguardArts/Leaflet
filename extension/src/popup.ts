@@ -1,6 +1,7 @@
 import type { Info, Saved } from "./api";
 import { HIGHLIGHT_COLORS } from "../../src/model";
-import { $, ask, el } from "./common";
+import { $, ask, el, openPanel, SITES } from "./common";
+import { initFind } from "./find";
 
 interface Opened {
   connected: boolean;
@@ -12,6 +13,9 @@ interface Opened {
   suggest: { tags: string[]; folderId: string | null };
 }
 
+/** The same page is the popup and the side panel, which stays open. */
+const panel = document.body.classList.contains("panel");
+
 let tab: chrome.tabs.Tab;
 let data: Opened;
 let saved: Saved | null = null;
@@ -22,6 +26,9 @@ const message = (text: string, error = false) => {
   $("message").textContent = text;
   $("message").className = error ? "error" : "";
 };
+
+/** The popup closes when it is finished; the panel starts again. */
+const finish = (after: number) => void setTimeout(() => (panel ? location.reload() : window.close()), after);
 
 /** Run something, show what went wrong. */
 async function run(job: () => Promise<void>): Promise<void> {
@@ -168,29 +175,54 @@ async function save(): Promise<void> {
       },
     });
     message(out.queued ? "Saved. It moves to Leaflet when you open the app." : "Saved");
-    setTimeout(() => window.close(), out.queued ? 1600 : 700);
+    finish(out.queued ? 1600 : 700);
   } finally {
     button.disabled = false;
   }
 }
 
+/** Show the page of the tab in front, unless the user is writing something. */
+function followTab(): void {
+  let changed = false;
+  $("form").addEventListener("input", () => (changed = true));
+  const check = async () => {
+    const [now] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!now || (now.id === tab.id && now.url === tab.url)) return;
+    if (changed) message("This form is still for the page you were on before.");
+    else location.reload();
+  };
+  chrome.tabs.onActivated.addListener(() => void check());
+  chrome.tabs.onUpdated.addListener((_id, c) => {
+    if (c.status === "complete") void check();
+  });
+}
+
 void run(async () => {
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  $("settings").onclick = () => (void chrome.runtime.openOptionsPage(), window.close());
+  $("settings").onclick = () => (void chrome.runtime.openOptionsPage(), panel || window.close());
+  $("open-panel").hidden = panel;
+  $("open-panel").onclick = () => void openPanel(tab.windowId).then(() => window.close(), (e) => message(String(e?.message ?? e), true));
+  if (panel) followTab();
   data = await ask<Opened>("open", { tab });
   $("loading").hidden = true;
   if (!data.connected) {
     $("connect").hidden = false;
-    $("connect-button").onclick = () => (void chrome.runtime.openOptionsPage(), window.close());
+    $("connect-button").onclick = () => (void chrome.runtime.openOptionsPage(), panel || window.close());
     return;
   }
   $("more").hidden = false;
+  if (panel) initFind();
   $("all-tabs").onclick = () =>
     void run(async () => {
       if (!(await chrome.permissions.request({ permissions: ["tabs"] }))) return;
       const out = await ask("saveTabs", { collection: `Tabs from ${new Date().toLocaleDateString()}` });
       message(out.queued ? "Tabs saved. They move to Leaflet when you open the app." : out.result.saved ? `Saved ${out.result.saved} tabs` : "Every open tab is already saved");
     });
+  if (panel && !(await chrome.permissions.contains(SITES))) {
+    $("access").hidden = false;
+    $("access-button").onclick = () => void chrome.permissions.request(SITES).then((ok) => ok && location.reload());
+    return;
+  }
   if (!/^https?:/i.test(tab.url ?? "")) return message("This page belongs to the browser and can't be saved.");
   $("form").hidden = false;
   fill();
@@ -204,7 +236,7 @@ void run(async () => {
     void run(async () => {
       await ask("remove", { tab, id: saved!.id });
       message("Moved to the trash in Leaflet");
-      setTimeout(() => window.close(), 900);
+      finish(900);
     });
   $("highlight").onclick = () =>
     void run(async () => {
@@ -215,5 +247,5 @@ void run(async () => {
       }
       message(out.queued ? "Highlight saved. It moves to Leaflet when you open the app." : "Highlight saved");
     });
-  $<HTMLInputElement>("title").focus();
+  if (!panel) $<HTMLInputElement>("title").focus();
 });
