@@ -7,7 +7,7 @@ interface Opened {
   connected: boolean;
   online: boolean;
   waiting: number;
-  page: { title?: string; selection?: string };
+  page: { title?: string; selection?: string; transcript?: boolean };
   info: Info;
   bookmark: Saved | null;
   suggest: { tags: string[]; folderId: string | null };
@@ -153,6 +153,8 @@ function fill(): void {
   $("save").textContent = saved ? "Update" : "Save";
   $("remove").hidden = !saved;
   $("highlight").hidden = !data.page.selection?.trim();
+  if (data.page.transcript) $("transcript").textContent = "The transcript on this page is saved too.";
+  else if (/^https:\/\/(www\.)?youtube\.com\/watch/.test(tab.url ?? "")) $("transcript").textContent = "To search what is said in this video, open Show transcript in its description before you save.";
   if (!data.online) message("Leaflet is closed. What you save here waits until you open it.");
   drawSuggestions();
   drawHighlights();

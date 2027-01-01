@@ -7,6 +7,7 @@ import { isAndroid, isTauri, native } from "./backend";
 import { makeBookmark, makeFolder, parseTags, tagCounts, HIGHLIGHT_COLORS, countNodes, type Highlight, type Node, findById } from "./model";
 import { answerMcp } from "./mcp";
 import { contentHits, keepCopy } from "./pages";
+import { TRANSCRIPT_ID } from "./page-copy";
 import { matchNode, parseQuery } from "./search";
 import {
   addBookmark,
@@ -74,6 +75,9 @@ function folder(id: unknown): string | null {
   const n = typeof id === "string" ? getNode(id) : null;
   return n?.type === "folder" && !isInTrash(n.id) ? n.id : null;
 }
+
+/** A copy is worth replacing when the new one has the transcript of a video. */
+const worthCopying = (n: Node, p: Params): boolean => !n.file && (!n.archivedAt || !!htmlOf(p)?.includes(`id="${TRANSCRIPT_ID}"`));
 
 /** The page as the browser had it, when the extension sent it. */
 const htmlOf = (p: Params): string | undefined => (typeof p.html === "string" && p.html ? p.html : undefined);
@@ -152,7 +156,7 @@ const methods: Record<string, (p: Params) => unknown> = {
       if (!n) return { bookmark: summary(create(p, tagList(p.tags))), created: true };
       // Saving a page again with one click must not undo what was written here.
       if (p.quick) {
-        if (!n.archivedAt && !n.file) void keepCopy(n.id, htmlOf(p));
+        if (worthCopying(n, p)) void keepCopy(n.id, htmlOf(p));
         return { bookmark: summary(n), created: false };
       }
       p.id = n.id;
@@ -167,7 +171,7 @@ const methods: Record<string, (p: Params) => unknown> = {
     });
     const at = findById(state.lib.forest, n.id)?.parentNode?.id ?? null;
     if (p.folderId !== undefined && folder(p.folderId) !== at) moveInto([n.id], folder(p.folderId));
-    if (!n.archivedAt) void keepCopy(n.id, htmlOf(p));
+    if (worthCopying(n, p)) void keepCopy(n.id, htmlOf(p));
     return { bookmark: summary(existing(n.id)), created: false };
   },
   /** Several links at once, such as every open tab. Saved ones are skipped. */

@@ -16,6 +16,9 @@ export interface PageCopy {
   savedAt: number;
 }
 
+/** Where the browser extension puts what is said in a video. */
+export const TRANSCRIPT_ID = "leaflet-transcript";
+
 const MAX_TEXT = 400_000;
 const LAZY = ["data-src", "data-original", "data-lazy-src", "data-actualsrc"];
 
@@ -54,9 +57,12 @@ export function makeCopy(html: string, url: string, savedAt: number): PageCopy {
   // Separate blocks, so that words of neighbouring elements do not join up.
   const text = blockText(doc.body).slice(0, MAX_TEXT);
   const title = doc.querySelector('meta[property="og:title"]')?.getAttribute("content")?.trim() || doc.title.trim() || url;
+  // The reader view would drop it as something beside the article.
+  const transcript = doc.getElementById(TRANSCRIPT_ID);
+  transcript?.remove();
   const fallback = doc.body.innerHTML;
   const article = new Readability(doc.cloneNode(true) as Document, { charThreshold: 250 }).parse();
-  const copy: PageCopy = { url, title: article?.title?.trim() || title, html: sanitize(article?.content || fallback), text, savedAt };
+  const copy: PageCopy = { url, title: article?.title?.trim() || title, html: sanitize((article?.content || fallback) + (transcript?.innerHTML ?? "")), text, savedAt };
   if (article?.byline) copy.byline = article.byline.trim().slice(0, 200);
   if (article?.siteName) copy.siteName = article.siteName.trim().slice(0, 200);
   return copy;

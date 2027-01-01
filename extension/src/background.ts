@@ -16,6 +16,8 @@ interface PageDetails {
   icon: string;
   selection: string;
   html: string;
+  /** The page shows what is said in its video. */
+  transcript: boolean;
 }
 
 /** Runs inside the page. */
@@ -34,6 +36,19 @@ function readPage(withHtml: boolean, exact: boolean): PageDetails {
       return "";
     }
   };
+  // What is said in a video: a transcript the user opened on YouTube, or the
+  // captions that the page's own player has loaded.
+  const spoken: string[] = [];
+  for (const s of document.querySelectorAll<HTMLElement>("transcript-segment-view-model, ytd-transcript-segment-renderer")) {
+    if (s.getClientRects().length) spoken.push((s.querySelector("span[role=text], .segment-text") ?? s).textContent ?? "");
+  }
+  if (!spoken.length) {
+    for (const v of document.querySelectorAll("video, audio")) {
+      const track = [...(v as HTMLMediaElement).textTracks].find((t) => /^(captions|subtitles)$/.test(t.kind) && t.cues?.length);
+      for (const c of track?.cues ?? []) spoken.push(((c as VTTCue).text ?? "").replace(/<[^>]+>/g, ""));
+    }
+  }
+  const lines = spoken.map((s) => s.replace(/\s+/g, " ").trim()).filter((s, i, all) => s && s !== all[i - 1]);
   let html = "";
   if (withHtml) {
     const copy = document.documentElement.cloneNode(true) as HTMLElement;
@@ -65,6 +80,13 @@ function readPage(withHtml: boolean, exact: boolean): PageDetails {
       base.href = document.baseURI;
       copy.querySelector("head")?.prepend(base);
     }
+    if (lines.length) {
+      const box = document.createElement("div");
+      box.id = "leaflet-transcript";
+      box.append(Object.assign(document.createElement("h2"), { textContent: "Transcript" }));
+      for (let i = 0; i < lines.length; i += 6) box.append(Object.assign(document.createElement("p"), { textContent: lines.slice(i, i + 6).join(" ") }));
+      copy.querySelector("body")?.append(box);
+    }
     html = (exact && document.doctype ? "<!doctype html>" : "") + copy.outerHTML;
     if (html.length > 8_000_000) html = "";
   }
@@ -75,6 +97,7 @@ function readPage(withHtml: boolean, exact: boolean): PageDetails {
     icon: abs(document.querySelector<HTMLLinkElement>('link[rel~="icon"]')?.getAttribute("href") ?? ""),
     selection: getSelection()?.toString() ?? "",
     html,
+    transcript: lines.length > 0,
   };
 }
 
@@ -117,7 +140,7 @@ async function badge(tabId: number | undefined, text: string, color = "#3c9c1f",
 async function saveTab(tab: Tab, params: Record<string, unknown> = {}) {
   if (!isWeb(tab.url)) throw new Error("Only web pages can be saved");
   const { info } = await load();
-  const { selection: _s, html, ...d } = await details(tab.id, info?.archive !== false, info?.exact);
+  const { selection: _s, transcript: _t, html, ...d } = await details(tab.id, info?.archive !== false, info?.exact);
   const out = await change("save", { title: tab.title, ...d, ...(html ? { html } : {}), url: tab.url, ...params });
   await badge(tab.id, out.queued ? "…" : "✓");
   return out;
@@ -126,7 +149,7 @@ async function saveTab(tab: Tab, params: Record<string, unknown> = {}) {
 async function highlight(tab: Tab, fallback = "") {
   if (!isWeb(tab.url)) throw new Error("Only text on web pages can be highlighted");
   const { info } = await load();
-  const { selection, html, ...d } = await details(tab.id, info?.archive !== false, info?.exact);
+  const { selection, transcript: _t, html, ...d } = await details(tab.id, info?.archive !== false, info?.exact);
   const text = selection?.trim() || fallback;
   if (!text) throw new Error("Select some text first");
   const out = await change("highlight", { title: tab.title, ...d, ...(html ? { html } : {}), url: tab.url, text });

@@ -158,3 +158,11 @@ describe("extension requests", () => {
     expect(state.lib.forest.map((n) => [n.title, n.children.length])).toEqual([["Tabs", 3]]);
   });
 });
+
+describe("the transcript of a video", () => {
+  it("is kept with the page, readable and searchable", () => {
+    const copy = makeCopy(`<html><head><title>Talk</title></head><body><article>${"<p>A talk about owls, with plenty of text around it so that it counts as an article.</p>".repeat(8)}</article><div id="leaflet-transcript"><h2>Transcript</h2><p>Owls turn their heads <script>x()</script>far.</p></div></body></html>`, "https://v.test/", 1);
+    expect(copy.html).toContain("<h2>Transcript</h2><p>Owls turn their heads far.</p>");
+    expect(copy.text).toContain("Owls turn their heads far.");
+  });
+});

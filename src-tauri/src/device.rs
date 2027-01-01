@@ -182,12 +182,13 @@ pub async fn download_update(
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
     let path = update_file(&app)?;
-    let result = Device::of(&app)
+    // The file stays for another try; the next start removes it.
+    Device::of(&app)
         .0
         .run_mobile_plugin_async::<Value>("installUpdate", json!({ "path": path }))
-        .await;
-    let _ = std::fs::remove_file(path);
-    result.map(|_| ()).map_err(|e| e.to_string())
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Color the area behind the status and navigation bars.

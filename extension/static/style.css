@@ -32,7 +32,8 @@ textarea { resize: vertical; min-height: 54px; }
 .chip { padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--accent); font-size: 12px; cursor: pointer; }
 .row { display: flex; align-items: center; gap: 8px; }
 .row .spacer { flex: 1; }
-#message:empty { display: none; }
+#transcript { margin: 0 0 10px; font-size: 12px; }
+#transcript:empty, #message:empty { display: none; }
 #message { margin: 10px 0 0; color: var(--dim); }
 footer { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
 #highlights { max-height: 170px; overflow-y: auto; margin-bottom: 10px; }
