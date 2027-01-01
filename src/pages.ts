@@ -1,13 +1,16 @@
 // Leaflet — saved page copies: making them, searching them, and the reader.
 
-import { native, fetchFullPage, isAndroid, isTauri } from "./backend";
+import { native, fetchFullPage, isTauri, NotAPage } from "./backend";
 import { openLink, runBatch } from "./actions";
-import { HIGHLIGHT_COLORS, nowSeconds, walk, type HighlightColor, type Node } from "./model";
+import { nowSeconds, walk, type Node } from "./model";
+import { canView, openDocument } from "./doc-viewer";
 import { forDisplay, makeExact, type Loader } from "./exact-copy";
+import { highlightBar } from "./highlight-bar";
+import { indexFiles } from "./file-text";
 import { inlineImages, makeCopy, remoteImages, sanitize, type PageCopy } from "./page-copy";
-import { addHighlight, getNode, libraryVersion, notify, patchSilently, state } from "./store";
+import { getNode, libraryVersion, notify, patchSilently, state } from "./store";
 import { markText, unmark } from "./mark-text";
-import { esc, formatDateTime, h, openModal, promptDialog, showToast, toast } from "./ui";
+import { esc, formatDateTime, h, openModal, showToast, toast } from "./ui";
 import { isWebUrl } from "./urls";
 
 const loader: Loader = {
@@ -19,7 +22,10 @@ const loader: Loader = {
 export async function archivePage(id: string, html?: string, exact = state.settings.autoExact): Promise<void> {
   const node = getNode(id);
   if (!node || !isWebUrl(node.url)) throw new Error("Only web pages can be saved");
-  const page = html ? { html, finalUrl: node.url } : await fetchFullPage(node.url);
+  // A browser shows a PDF in a page of its own, which is not worth keeping.
+  if (/\.(pdf|epub)$/i.test(new URL(node.url).pathname)) return keepDocument(id, node.url);
+  const page = html ? { html, finalUrl: node.url } : await fetchFullPage(node.url).catch((e) => (e instanceof NotAPage && /pdf|epub/i.test(e.kind) ? null : Promise.reject(e)));
+  if (!page) return keepDocument(id, node.url);
   const copy = makeCopy(page.html, page.finalUrl, nowSeconds());
   if (copy.text.length < 40) throw new Error("it has no text until its scripts run. Save it with the browser extension instead.");
   const images = remoteImages(copy.html);
@@ -30,6 +36,14 @@ export async function archivePage(id: string, html?: string, exact = state.setti
   await native("save_page", { id, page: JSON.stringify(copy) });
   patchSilently(id, { archivedAt: copy.savedAt });
   if (exact) await saveExact(id, page);
+}
+
+/** Keep the PDF or book behind a link, so that it can be read and highlighted here. */
+async function keepDocument(id: string, url: string): Promise<void> {
+  const file = await native<string>("fetch_file", { url });
+  if (!getNode(id)) return; // deleted in the meantime; cleaning up removes the file
+  patchSilently(id, { file });
+  void indexFiles(id);
 }
 
 /** Save a copy of a new bookmark in the background, if the user wants copies. */
@@ -102,6 +116,7 @@ export async function pruneStorage(): Promise<void> {
 export async function openReader(id: string): Promise<void> {
   const node = getNode(id);
   if (!node) return;
+  if (canView(node)) return openDocument(id);
   const raw = await native<string | null>("read_page", { id }).catch(() => null);
   if (!raw) return toast("There is no saved copy of this page on this device.", { label: "Save one", run: () => void archiveMany([id]) });
   const copy = JSON.parse(raw) as PageCopy;
@@ -135,51 +150,7 @@ export function showReader(node: Node, copy: PageCopy): void {
   };
   draw();
 
-  const bar = h("div.reader-selection", { hidden: true });
-  const save = (color: HighlightColor, note?: string) => {
-    const text = getSelection()?.toString() || pendingText;
-    if (addHighlight(node.id, { text, color, note })) draw();
-    getSelection()?.removeAllRanges();
-    bar.hidden = true;
-  };
-  let pendingText = "";
-  for (const c of HIGHLIGHT_COLORS) {
-    bar.append(h("button.hl-dot", { type: "button", class: `hl-${c}`, title: `Highlight in ${c}`, "aria-label": `Highlight in ${c}`, onmousedown: (e: Event) => e.preventDefault(), onclick: () => save(c) }));
-  }
-  bar.append(
-    h("button.btn.small.secondary", {
-      type: "button",
-      textContent: "With note…",
-      onmousedown: (e: Event) => e.preventDefault(),
-      onclick: async () => {
-        const text = pendingText;
-        const note = await promptDialog("Highlight with a note", "Note", "", { confirm: "Save" });
-        if (note === null) return;
-        getSelection()?.removeAllRanges();
-        pendingText = text;
-        save("yellow", note);
-      },
-    }),
-  );
-  m.root.append(bar);
-  const offer = () => {
-    const sel = getSelection();
-    const text = sel?.toString().trim() ?? "";
-    bar.hidden = !text || !sel!.rangeCount || !body.contains(sel!.getRangeAt(0).commonAncestorContainer);
-    if (!bar.hidden) pendingText = text;
-  };
-  body.addEventListener("mouseup", offer);
-  if (isAndroid()) {
-    // Selecting by touch sends no mouse events. Wait a moment before hiding
-    // the colors: touching one of them ends the selection first.
-    let timer: number | undefined;
-    const changed = () => {
-      if (!m.root.isConnected) return document.removeEventListener("selectionchange", changed);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(offer, 350);
-    };
-    document.addEventListener("selectionchange", changed);
-  }
+  highlightBar(m.root, body, node.id, (sel) => [{ text: sel.toString() }], draw);
   body.addEventListener("click", (e) => {
     const a = (e.target as HTMLElement).closest("a");
     if (!a) return;

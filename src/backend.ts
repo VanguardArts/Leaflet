@@ -130,10 +130,17 @@ export async function native<T>(command: string, args?: Record<string, unknown>)
 }
 
 /** Download a whole page, to save a copy of it. */
+/** The link leads to something else, such as a PDF. */
+export class NotAPage extends Error {
+  constructor(readonly kind: string) {
+    super("That link is not a web page");
+  }
+}
+
 export async function fetchFullPage(url: string): Promise<{ html: string; finalUrl: string }> {
   const page = await native<PageResponse>("fetch_page", { url, full: true });
   if (page.status >= 400) throw new Error(`The site answered with error ${page.status}`);
-  if (!page.body) throw new Error("That link is not a web page");
+  if (!page.body) throw new NotAPage(page.contentType);
   return { html: page.body, finalUrl: page.finalUrl || url };
 }
 

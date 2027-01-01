@@ -56,6 +56,7 @@ pub fn run() {
             archive::search_pages,
             archive::fetch_images,
             archive::fetch_styles,
+            archive::fetch_file,
             archive::add_file,
             archive::read_file,
             archive::file_path,

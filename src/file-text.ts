@@ -3,6 +3,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { native, isTauri } from "./backend";
 import { allBookmarks, nowSeconds } from "./model";
+import { parseMarkup } from "./epub";
 import { blockText } from "./page-copy";
 import { getNode, state } from "./store";
 
@@ -16,7 +17,7 @@ const MARKUP = /\.(html?|xhtml|svg)$/i;
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 function markupText(source: string): string {
-  const doc = new DOMParser().parseFromString(source, "text/html");
+  const doc = parseMarkup(source);
   doc.querySelectorAll("script, style").forEach((e) => e.remove());
   return blockText(doc.body);
 }
@@ -38,13 +39,9 @@ function zipText(bytes: Uint8Array, wanted: RegExp, read: (s: string) => string)
 }
 
 async function pdfText(bytes: Uint8Array): Promise<string> {
-  await import("./older-webviews");
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  if (typeof Worker === "undefined") pdfjs.GlobalWorkerOptions.workerSrc = "pdfjs-dist/legacy/build/pdf.worker.min.mjs"; // tests
-  else pdfjs.GlobalWorkerOptions.workerPort ??= new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" });
-  const task = pdfjs.getDocument({ data: bytes, verbosity: 0 });
+  const { openPdf } = await import("./pdf");
+  const { doc, close } = await openPdf(bytes);
   try {
-    const doc = await task.promise;
     let out = "";
     for (let i = 1; i <= Math.min(doc.numPages, MAX_PAGES) && out.length < MAX_TEXT; i++) {
       const page = await doc.getPage(i);
@@ -56,7 +53,7 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
     // Words broken at the end of a line are joined again.
     return out.replace(/(\p{L})- (?=\p{Ll})/gu, "$1");
   } finally {
-    await task.destroy();
+    await close();
   }
 }
 
@@ -100,8 +97,14 @@ async function indexFile(id: string, file: string): Promise<void> {
 let running: Promise<void> | null = null;
 
 /** Read the text of added files that have not been read yet, one by one. */
-export function indexFiles(): Promise<void> {
-  if (!isTauri()) return Promise.resolve();
+export async function indexFiles(changed?: string): Promise<void> {
+  if (!isTauri()) return;
+  await running; // files added meanwhile are not in that round
+  if (changed) {
+    const file = getNode(changed)?.file;
+    if (file) await indexFile(changed, file);
+    return;
+  }
   running ??= (async () => {
     const files = new Map(allBookmarks(state.lib.forest).filter((i) => i.node.file).map((i) => [i.node.id, i.node.file!]));
     for (const id of unreadable()) files.delete(id);

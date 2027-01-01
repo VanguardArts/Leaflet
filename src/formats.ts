@@ -48,6 +48,7 @@ function reviveHighlights(raw: unknown): Highlight[] {
       color: HIGHLIGHT_COLORS.includes(x.color) ? x.color : "yellow",
       created: Number(x.created) || nowSeconds(),
       ...(typeof x.note === "string" && x.note ? { note: x.note } : {}),
+      ...(Number.isInteger(x.page) && x.page > 0 ? { page: x.page } : {}),
     }));
 }
 

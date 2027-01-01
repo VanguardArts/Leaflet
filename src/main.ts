@@ -81,6 +81,7 @@ import {
   saveToLinkedFile,
   syncLinkedFile,
   trashWithUndo,
+  openStoredFile,
 } from "./actions";
 import {
   addBookmarkDialog,
@@ -118,6 +119,7 @@ import { confirmDialog, esc, formatDate, formatDateTime, h, highlight, promptDia
 import { initBridge } from "./bridge";
 import { indexFiles } from "./file-text";
 import { EXTENSION_HELP } from "./connect-ui";
+import { canView, openDocument } from "./doc-viewer";
 import { archiveMany, highlightCard, keepCopy, openExact, openReader, searchPages } from "./pages";
 import { initPhone, onLayoutChange, openDrawer, paintBars, phoneLayout } from "./phone";
 import { initReminders, reminderDialog } from "./reminders";
@@ -1194,7 +1196,7 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
     h("dt", { textContent: "Modified" }),
     h("dd", { textContent: node.lastModified ? relativeTime(node.lastModified) : "—" }),
     h("dt", { textContent: "Saved copy" }),
-    h("dd", { textContent: node.archivedAt ? relativeTime(node.archivedAt) : "None" }),
+    h("dd", { textContent: node.archivedAt ? relativeTime(node.archivedAt) : node.file && isWebUrl(node.url) ? "File kept" : "None" }),
     h("dt", { textContent: "Reminder" }),
     h("dd", { textContent: node.remindAt ? formatDateTime(node.remindAt) : "None" }),
     h("dt", { textContent: "Link check" }),
@@ -1213,7 +1215,7 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
       h("button.btn.primary", { type: "button", onclick: () => void openBookmarks([node.id]) }, h("span", { html: I.ICON_OPEN }), h("span", { textContent: "Open" })),
       ...(isWebUrl(node.url)
         ? [
-            node.archivedAt
+            node.archivedAt || canView(node)
               ? h("button.btn.secondary", { type: "button", title: "Read the saved copy (R)", onclick: () => void openReader(node.id) }, h("span", { html: I.ICON_READER }), h("span", { textContent: "Read" }))
               : h("button.btn.secondary", { type: "button", title: "Save a readable copy of the page", onclick: () => void archiveMany([node.id]) }, h("span", { html: I.ICON_READER }), h("span", { textContent: "Save copy" })),
           ]
@@ -1237,6 +1239,7 @@ function highlightList(node: Node, readonly: boolean): HTMLElement {
           {},
           ...HIGHLIGHT_COLORS.map((c) => h("button.hl-dot", { type: "button", class: `hl-${c}${c === x.color ? " on" : ""}`, title: c, "aria-label": `Color ${c}`, onclick: () => updateHighlight(node.id, x.id, { color: c }) })),
           h("span.spacer"),
+          x.page && canView(node) ? h("button.icon-only.small", { type: "button", title: /\.pdf$/i.test(node.file!) ? `Show on page ${x.page}` : "Show in the book", html: I.ICON_READER, onclick: () => void openDocument(node.id, x.id) }) : null,
           h("button.icon-only.small", { type: "button", title: "Copy", html: I.ICON_COPY, onclick: () => void copyText(x.text, "Highlight") }),
           h("button.icon-only.small", {
             type: "button",
@@ -1625,8 +1628,9 @@ function showItemMenu(id: string, x: number, y: number): void {
       { label: "Move to…", icon: I.ICON_MOVE, hint: "M", run: () => moveDialog(ids.length, (f) => moveWithToast(ids, f)) },
       ...(!many ? [{ label: "Edit title", hint: "E", run: () => editTitle(id) }] : []),
       "separator",
-      ...(!many && node.archivedAt ? [{ label: "Read saved copy", icon: I.ICON_READER, hint: "R", run: () => void openReader(id) }] : []),
-      ...(!many && isWebUrl(node.url) ? [{ label: "View exact copy", icon: I.ICON_READER, run: () => void openExact(id) }] : []),
+      ...(!many && (node.archivedAt || canView(node)) ? [{ label: canView(node) ? "Read and highlight" : "Read saved copy", icon: I.ICON_READER, hint: "R", run: () => void openReader(id) }] : []),
+      ...(!many && node.file ? [{ label: "Open in another app", icon: I.ICON_OPEN, run: () => void openStoredFile(node.file!) }] : []),
+      ...(!many && isWebUrl(node.url) && !node.file ? [{ label: "View exact copy", icon: I.ICON_READER, run: () => void openExact(id) }] : []),
       { label: many ? "Save copies of pages" : node.archivedAt ? "Save a new copy" : "Save a copy of the page", icon: I.ICON_READER, run: () => void archiveMany(ids) },
       ...(!many && isWebUrl(node.url) ? [{ label: "Find in the Wayback Machine", icon: I.ICON_CLOCK, run: () => void openLink(`https://web.archive.org/web/${node.url}`) }] : []),
       { label: "Remind me…", icon: I.ICON_BELL, run: () => reminderDialog(ids) },

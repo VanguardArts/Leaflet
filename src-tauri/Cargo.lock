@@ -2143,6 +2143,7 @@ dependencies = [
  "base64 0.22.1",
  "futures",
  "getrandom 0.2.17",
+ "percent-encoding",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

@@ -336,6 +336,59 @@ pub async fn add_file(app: AppHandle, path: String) -> Result<String, String> {
     Ok(target)
 }
 
+/// Download the PDF or EPUB file behind a link into the library folder.
+/// Returns the name it is stored under.
+#[tauri::command]
+pub async fn fetch_file(app: AppHandle, url: String) -> Result<String, String> {
+    crate::net::ensure_web_url(&url)?;
+    let resp = crate::net::client(180)?
+        .get(url.trim())
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.to_string())?;
+    let last = resp
+        .url()
+        .path_segments()
+        .and_then(|mut s| s.next_back())
+        .unwrap_or("")
+        .to_string();
+    let body = body_up_to(resp, MAX_READ as usize)
+        .await
+        .ok_or("the file is too large or the download stopped")?;
+    let ext = document_kind(&body).ok_or("that link is not a PDF or EPUB file")?;
+    let dir = sub_dir(&app, "files")?;
+    let target = free_name(&dir, &document_name(&last, ext))?;
+    fs::write(dir.join(&target), body).map_err(|e| e.to_string())?;
+    Ok(target)
+}
+
+/// What a download really is, whatever its address or the server says.
+fn document_kind(body: &[u8]) -> Option<&'static str> {
+    let start = &body[..body.len().min(1024)];
+    if start.windows(5).any(|w| w == b"%PDF-") {
+        Some("pdf")
+    } else if start.starts_with(b"PK") && start.windows(20).any(|w| w == b"application/epub+zip") {
+        Some("epub")
+    } else {
+        None
+    }
+}
+
+fn document_name(last: &str, ext: &str) -> String {
+    let name = percent_encoding::percent_decode_str(last)
+        .decode_utf8_lossy()
+        .into_owned();
+    let lower = name.to_ascii_lowercase();
+    let stem = match lower.strip_suffix(&format!(".{ext}")) {
+        Some(s) => name.chars().take(s.chars().count()).collect(),
+        None => name,
+    };
+    let stem: String = stem.chars().take(60).collect();
+    let stem = stem.trim();
+    format!("{}.{ext}", if stem.is_empty() { "document" } else { stem })
+}
+
 fn free_name(dir: &Path, name: &str) -> Result<String, String> {
     let clean: String = name
         .trim_start_matches('.')
@@ -529,6 +582,19 @@ mod tests {
         assert_eq!(free_name(&dir, "a.pdf").unwrap(), "a (2).pdf");
         assert_eq!(free_name(&dir, "a<b>?.pdf").unwrap(), "a_b__.pdf");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn downloads_are_named_after_what_they_are() {
+        assert_eq!(document_kind(b"%PDF-1.7 ..."), Some("pdf"));
+        assert_eq!(document_kind(b"<html>"), None);
+        assert_eq!(
+            document_kind(b"PK\x03\x04......mimetypeapplication/epub+zip"),
+            Some("epub")
+        );
+        assert_eq!(document_name("My%20Paper.PDF", "pdf"), "My Paper.pdf");
+        assert_eq!(document_name("2301.00001", "pdf"), "2301.00001.pdf");
+        assert_eq!(document_name("", "epub"), "document.epub");
     }
 
     #[test]

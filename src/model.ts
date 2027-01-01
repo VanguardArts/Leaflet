@@ -18,6 +18,8 @@ export interface Highlight {
   text: string;
   color: HighlightColor;
   note?: string;
+  /** In a PDF its page, in a book its chapter, from 1. */
+  page?: number;
   /** Seconds since epoch. */
   created: number;
 }

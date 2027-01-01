@@ -7,6 +7,7 @@ import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import type { Node } from "./model";
 import { allBookmarks, findById, makeBookmark, nowSeconds } from "./model";
+import { canView, openDocument } from "./doc-viewer";
 import { checkLinks, fetchMeta, isAndroid, isTauri, native } from "./backend";
 import { keepCopy } from "./pages";
 import { exportAs, EXPORT_FORMATS, importAny, type ExportFormat } from "./formats";
@@ -46,13 +47,17 @@ export async function openBookmarks(ids: string[]): Promise<void> {
   const nodes = ids.map(getNode).filter((n): n is Node => !!n && n.type === "bookmark" && !!n.url);
   if (nodes.length > 10 && !(await confirmDialog("Open links", `Open ${nodes.length} links in your browser?`, { confirm: "Open all" }))) return;
   for (const n of nodes) {
-    if (n.file) await openStoredFile(n.file);
+    // A web page that also has a file (a saved PDF) still opens as a page.
+    if (n.file && !isWebUrl(n.url)) {
+      if (nodes.length === 1 && canView(n)) await openDocument(n.id);
+      else await openStoredFile(n.file);
+    }
     else await openLink(n.url);
     if (!isInTrash(n.id)) touchVisit(n.id);
   }
 }
 
-async function openStoredFile(name: string): Promise<void> {
+export async function openStoredFile(name: string): Promise<void> {
   try {
     if (isAndroid()) await native("open_file", { name });
     else await openPath(await native<string>("file_path", { name }));

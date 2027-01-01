@@ -40,15 +40,17 @@ next release.
 - **Android app**: updates from inside the app.
 - **Extension**: a side panel, and saving with one click.
 - **Translations** of the interface.
-- **Extension in the stores**: Chrome Web Store and Firefox Add-ons.
-- **Code signing** for Windows and macOS builds.
+- **Extension on Firefox Add-ons**, so it can be found and installed from there.
 
 ## Later
 - **Local search by meaning**, if it can run well without sending data anywhere.
 - **Video transcripts** in search.
 - **A compact density setting.**
-- **Safari extension and iPhone app.** Both need a Mac and a paid Apple account.
 
-## Needs a server
-A web app, hosted public pages and collaboration would need a server that someone
-runs. Leaflet works without one today.
+## Not planned
+Leaflet is free and has no budget, so these are left out:
+
+- **iPhone app and Safari extension**, which need a paid Apple account.
+- **A web app, hosted public pages and collaboration**, which need a server that
+  someone runs. Leaflet works without one.
+- **The Chrome Web Store and code signing** for Windows and macOS, which charge fees.

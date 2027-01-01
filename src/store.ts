@@ -748,14 +748,15 @@ export function deleteTag(tag: string): void {
 // Highlights & saved searches
 // ---------------------------------------------------------------------------
 
-export function addHighlight(id: string, input: { text: string; color?: Highlight["color"]; note?: string }): Highlight | null {
+export function addHighlight(id: string, input: { text: string; color?: Highlight["color"]; note?: string; page?: number }): Highlight | null {
   const text = input.text.replace(/\s+/g, " ").trim().slice(0, 5000);
   const node = getNode(id);
   if (!node || node.type !== "bookmark" || !text) return null;
-  const same = node.highlights?.find((x) => x.text === text);
+  const same = node.highlights?.find((x) => x.text === text && x.page === input.page);
   if (same) return same;
   const hl: Highlight = { id: makeId(), text, color: input.color ?? "yellow", created: nowSeconds() };
   if (input.note?.trim()) hl.note = input.note.trim();
+  if (input.page) hl.page = input.page;
   updateNode(id, { highlights: [...(node.highlights ?? []), hl] }, "Save highlight");
   return hl;
 }
