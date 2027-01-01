@@ -28,7 +28,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(archive::PageText::default());
 
-    // Phones have no browser extension to serve, and Android installs updates.
+    // Phones have no browser extension to serve. Their updates are in device.rs.
     #[cfg(desktop)]
     let builder = builder
         // Signed in-app updates; see `plugins.updater` in tauri.conf.json.
@@ -89,6 +89,10 @@ pub fn run() {
             device::set_bars,
             #[cfg(target_os = "android")]
             device::leave,
+            #[cfg(target_os = "android")]
+            device::download_update,
+            #[cfg(target_os = "android")]
+            device::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Leaflet");

@@ -174,7 +174,7 @@ async function pdfView(m: ModalHandle, id: string, bytes: Uint8Array, start: num
   type Sheet = { el: HTMLElement; n: number; w: number; h: number; task?: RenderTask; drawn: number };
   const sheets: Sheet[] = Array.from({ length: doc.numPages }, (_, i) => ({ el: h("div.pdf-page", { "data-page": String(i + 1) }), n: i + 1, w: first.width, h: first.height, drawn: 0 }));
   // Pages are drawn to fit the window's width; wide screens stop at a readable size.
-  const scaleOf = (s: Sheet) => (Math.min(scroller.clientWidth - 24, 980) / s.w) * zoom;
+  const scaleOf = (s: Sheet) => (Math.min(scroller.clientWidth - (scroller.clientWidth < 700 ? 8 : 24), 980) / s.w) * zoom;
   const size = (s: Sheet) => {
     const k = scaleOf(s);
     const before = s.el.offsetHeight;
@@ -209,6 +209,7 @@ async function pdfView(m: ModalHandle, id: string, bytes: Uint8Array, start: num
     text.style.setProperty("--total-scale-factor", String(scale));
     s.el.replaceChildren(canvas, text);
     s.task = page.render({ canvas, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] });
+    s.task.promise.catch(() => {}); // scrolled past before it was finished
     const layer = new pdfjs.TextLayer({ textContentSource: await page.getTextContent(), container: text, viewport });
     await layer.render();
     if (stale()) return;

@@ -3,9 +3,11 @@
 // The other half is DevicePlugin.kt.
 
 use crate::folder::Entry;
+use futures::StreamExt;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::io::Write;
 use std::path::Path;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Manager, Wry};
@@ -47,6 +49,10 @@ pub fn init() -> TauriPlugin<Wry> {
         .setup(|app, api| {
             let handle = api.register_android_plugin("com.vanguardarts.leaflet", "DevicePlugin")?;
             app.manage(Device(handle));
+            // Android closes the app during an update, which leaves the file.
+            if let Ok(dir) = app.path().app_cache_dir() {
+                let _ = std::fs::remove_file(dir.join("update.apk"));
+            }
             Ok(())
         })
         .build()
@@ -120,6 +126,68 @@ pub async fn open_file(app: AppHandle, name: String) -> Result<(), String> {
     Device::of(&app)
         .call::<Value>("openFile", json!({ "path": path }))
         .map(|_| ())
+}
+
+fn update_file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("update.apk"))
+}
+
+/// The same events as the updater plugin sends on computers.
+#[derive(Clone, Serialize)]
+#[serde(tag = "event", content = "data")]
+pub enum Progress {
+    #[serde(rename_all = "camelCase")]
+    Started { content_length: Option<u64> },
+    #[serde(rename_all = "camelCase")]
+    Progress { chunk_length: usize },
+}
+
+/// Download the app file of a release. Android refuses to install it unless
+/// it has the signature of this app, so a wrong file can do no harm.
+#[tauri::command]
+pub async fn download_update(
+    app: AppHandle,
+    version: String,
+    progress: tauri::ipc::Channel<Progress>,
+) -> Result<(), String> {
+    if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return Err("invalid version".into());
+    }
+    let url = format!("https://github.com/VanguardArts/Leaflet/releases/download/v{version}/Leaflet_{version}_android-arm64.apk");
+    let resp = crate::net::client(900)?
+        .get(url)
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.to_string())?;
+    let _ = progress.send(Progress::Started {
+        content_length: resp.content_length(),
+    });
+    let mut file = std::fs::File::create(update_file(&app)?).map_err(|e| e.to_string())?;
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| e.to_string())?;
+        file.write_all(&chunk).map_err(|e| e.to_string())?;
+        let _ = progress.send(Progress::Progress {
+            chunk_length: chunk.len(),
+        });
+    }
+    file.sync_all().map_err(|e| e.to_string())
+}
+
+/// Hand the downloaded file to Android, which asks the user and replaces the
+/// app. Returns only when that did not happen.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    let path = update_file(&app)?;
+    let result = Device::of(&app)
+        .0
+        .run_mobile_plugin_async::<Value>("installUpdate", json!({ "path": path }))
+        .await;
+    let _ = std::fs::remove_file(path);
+    result.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Color the area behind the status and navigation bars.

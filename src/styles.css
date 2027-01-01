@@ -3285,6 +3285,7 @@ select {
     border-width: 1px 0 0;
     border-radius: 18px 18px 0 0;
   }
+  .modal.doc-modal:has(.pdf-pages),
   .modal.reader-modal,
   .modal.exact-modal {
     width: 100%;
@@ -3292,6 +3293,20 @@ select {
     max-height: none;
     border: 0;
     border-radius: 0;
+  }
+  .modal.doc-modal .modal-footer {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .doc-modal .modal-footer > button {
+    display: none; /* both are in the bookmark's own menu */
+  }
+  .doc-modal .doc-contents {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .doc-modal .modal-body.pdf-pages {
+    padding: 6px 4px;
   }
   .reader-selection {
     bottom: 150px;

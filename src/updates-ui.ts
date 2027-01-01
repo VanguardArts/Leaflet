@@ -1,6 +1,7 @@
 // Leaflet — connects the updater to Tauri and to the UI (toolbar button,
 // update dialog, Settings section).
 
+import { Channel } from "@tauri-apps/api/core";
 import { getBundleType, getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check } from "@tauri-apps/plugin-updater";
@@ -8,20 +9,43 @@ import { openLink } from "./actions";
 import { isAndroid, isTauri, native } from "./backend";
 import { notify, persistNow, saveSettings, state } from "./store";
 import { h, openModal, toast } from "./ui";
-import { createUpdater, progressFraction, UPDATE_MODES, type UpdateMode } from "./updater";
+import { createUpdater, progressFraction, UPDATE_MODES, type DownloadEvent, type UpdateHandle, type UpdateMode } from "./updater";
+
+const LATEST = "https://github.com/VanguardArts/Leaflet/releases/latest";
+
+/** The newest release, when it is newer than this app. Android checks who signed it. */
+async function checkAndroid(): Promise<UpdateHandle | null> {
+  const { finalUrl } = await native<{ finalUrl: string }>("fetch_page", { url: LATEST });
+  const version = /\/tag\/v(\d+\.\d+\.\d+)$/.exec(finalUrl)?.[1];
+  if (!version) throw new Error("GitHub gave an unexpected answer");
+  if (version.localeCompare(await getVersion(), undefined, { numeric: true }) <= 0) return null;
+  return {
+    version,
+    download: async (onEvent) => {
+      const progress = new Channel<DownloadEvent>();
+      progress.onmessage = (e) => onEvent?.(e);
+      await native("download_update", { version, progress });
+    },
+    install: () => native("install_update"),
+    close: async () => {},
+  };
+}
 
 let lastInput = Date.now();
 const listeners = new Set<() => void>();
 
 export const updater = createUpdater({
   mode: () => state.settings.updateMode,
-  check: () => check(),
-  relaunch,
+  check: () => (isAndroid() ? checkAndroid() : check()),
+  // Android closes the app itself while it replaces it.
+  relaunch: () => (isAndroid() ? Promise.resolve() : relaunch()),
+  downloadsAlone: () => !isAndroid(),
   beforeInstall: async () => {
     await persistNow();
     if (state.saveError) throw new Error("your library couldn't be saved first");
   },
   needsPassword: async () => {
+    if (isAndroid()) return true; // it asks before it installs
     const type = String(await getBundleType().catch(() => ""));
     return type === "deb" || type === "rpm";
   },
@@ -36,7 +60,7 @@ export const updater = createUpdater({
 
 /** Start background checks if the user has chosen automatic updates. */
 export function initUpdates(): void {
-  if (!isTauri() || isAndroid()) return;
+  if (!isTauri()) return;
   for (const type of ["pointerdown", "pointermove", "keydown", "wheel"]) {
     window.addEventListener(type, () => (lastInput = Date.now()), { capture: true, passive: true });
   }
@@ -88,11 +112,13 @@ export function updateDialog(): void {
   if (notes) m.body.append(h("pre.update-notes", { textContent: notes }));
   m.body.append(
     h("p.muted", {
-      textContent: "Downloaded from Leaflet's GitHub releases and verified with its signing key. Your bookmarks and settings are kept. On Linux you may be asked for your password.",
+      textContent: isAndroid()
+        ? "Downloaded from Leaflet's GitHub releases. Android checks that it has the same signature and asks you before installing. Leaflet closes while it is replaced; your bookmarks and settings are kept."
+        : "Downloaded from Leaflet's GitHub releases and verified with its signing key. Your bookmarks and settings are kept. On Linux you may be asked for your password.",
     }),
   );
-  const go = h("button.btn.primary", { type: "button", textContent: "Install and restart", onclick: () => void updater.downloadAndInstall() });
-  m.footer.append(h("button.btn.secondary", { type: "button", textContent: "Later", onclick: () => m.close() }), go);
+  const go = h("button.btn.primary", { type: "button", textContent: isAndroid() ? "Download and install" : "Install and restart", onclick: () => void updater.downloadAndInstall() });
+  m.footer.append(h("button.btn.secondary", { type: "button", textContent: "What's new", onclick: () => void openLink(LATEST) }), h("button.btn.secondary", { type: "button", textContent: "Later", onclick: () => m.close() }), go);
   unwatch = watch(() => {
     const s = updater.state;
     status.textContent = statusText();
@@ -102,25 +128,9 @@ export function updateDialog(): void {
   });
 }
 
-const LATEST = "https://github.com/VanguardArts/Leaflet/releases/latest";
-
-/** Android installs apps itself, so only point to the new version. */
-async function checkOnAndroid(): Promise<void> {
-  try {
-    const { finalUrl } = await native<{ finalUrl: string }>("fetch_page", { url: LATEST });
-    const latest = /\/tag\/v([\d.]+)$/.exec(finalUrl)?.[1];
-    if (!latest) throw new Error("GitHub gave an unexpected answer");
-    if (latest.localeCompare(await getVersion(), undefined, { numeric: true }) <= 0) toast("You have the latest version.");
-    else toast(`Version ${latest} is available.`, { label: "Download", run: () => void openLink(LATEST) }, 15_000);
-  } catch (e) {
-    toast(`Couldn't check for updates: ${e instanceof Error ? e.message : e}`);
-  }
-}
-
 /** Check on request, then offer whatever was found. */
 export async function checkForUpdates(): Promise<void> {
   if (!isTauri()) return toast("Updates are available in the Leaflet app.");
-  if (isAndroid()) return checkOnAndroid();
   if (state.settings.updateMode === "off") return toast("Updates are turned off in Settings.");
   await updater.check(true);
   if (updater.state.version) updateDialog();
@@ -128,12 +138,6 @@ export async function checkForUpdates(): Promise<void> {
 
 /** The "Updates" block of the Settings dialog, and its cleanup function. */
 export function updateSettings(): { nodes: HTMLElement[]; dispose: () => void } {
-  if (isAndroid()) {
-    const status = h("span.muted");
-    void getVersion().then((v) => (status.textContent = `You have version ${v}.`));
-    const button = h("button.btn.secondary", { type: "button", textContent: "Check for updates", onclick: () => void checkOnAndroid() });
-    return { nodes: [h("h3.settings-h", { textContent: "Updates" }), h("div.row-inline", {}, button, status)], dispose: () => {} };
-  }
   const s = state.settings;
   const select = h("select", {}, ...UPDATE_MODES.map((m) => h("option", { value: m.id, textContent: m.label })));
   select.value = s.updateMode;
@@ -142,7 +146,7 @@ export function updateSettings(): { nodes: HTMLElement[]; dispose: () => void } 
   const button = h("button.btn.secondary", { type: "button", textContent: "Check for updates", onclick: () => void checkForUpdates() });
   let version = "";
   const draw = () => {
-    description.textContent = UPDATE_MODES.find((m) => m.id === s.updateMode)!.description;
+    description.textContent = isAndroid() && s.updateMode === "auto" ? "Looks for a new version on GitHub while Leaflet is open, and shows a button when there is one." : UPDATE_MODES.find((m) => m.id === s.updateMode)!.description;
     button.disabled = s.updateMode === "off" || !["idle", "available", "ready"].includes(updater.state.phase);
     status.textContent = statusText() || (version ? `You have version ${version}.` : "");
   };

@@ -1,5 +1,5 @@
 // Leaflet — for system WebViews older than the PDF library expects (Chrome
-// before 119, WebKit before 17.4). Its "legacy" build leaves this one out.
+// before 119, WebKit before 17.4). Its "legacy" build leaves these out.
 
 if (!("withResolvers" in Promise)) {
   Object.defineProperty(Promise, "withResolvers", {
@@ -13,6 +13,20 @@ if (!("withResolvers" in Promise)) {
         reject = no;
       });
       return { promise, resolve, reject };
+    },
+  });
+}
+
+// Without this one, PDF pages stay blank. The old buffer is not emptied here,
+// which only costs memory until it is collected.
+if (!("transferToFixedLength" in ArrayBuffer.prototype)) {
+  Object.defineProperty(ArrayBuffer.prototype, "transferToFixedLength", {
+    configurable: true,
+    writable: true,
+    value: function transferToFixedLength(this: ArrayBuffer, length = this.byteLength) {
+      const copy = new Uint8Array(length);
+      copy.set(new Uint8Array(this, 0, Math.min(length, this.byteLength)));
+      return copy.buffer;
     },
   });
 }
