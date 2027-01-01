@@ -1,10 +1,11 @@
 /// <reference types="vitest" />
 import { createReadStream, existsSync, readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
 /** What PDF.js loads for some PDFs: character tables, fonts, image decoders. */
 function pdfAssets(): Plugin {
-  const from = new URL("./node_modules/pdfjs-dist/", import.meta.url).pathname;
+  const from = fileURLToPath(new URL("./node_modules/pdfjs-dist/", import.meta.url));
   const files = ["cmaps", "standard_fonts", "wasm"].flatMap((d) =>
     readdirSync(from + d)
       .filter((f) => d !== "wasm" || /nowasm|^LICENSE_.*(JBIG2|OPENJPEG)$/.test(f))
