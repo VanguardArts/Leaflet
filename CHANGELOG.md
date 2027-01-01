@@ -6,6 +6,8 @@ All notable changes to Leaflet are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
 ### Added
 - **Read and highlight PDF and EPUB files** inside Leaflet, with notes and five
   colors, as on web pages. It remembers where you stopped reading.

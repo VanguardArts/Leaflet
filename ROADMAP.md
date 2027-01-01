@@ -6,26 +6,25 @@ replaces Raindrop for you.
 
 ## Compared with Raindrop.io (January 2027)
 
-✅ has it · 🟡 partly · ❌ missing. "Next" means it is on `main` and comes with the
-next release.
+✅ has it · 🟡 partly · ❌ missing.
 
 | Raindrop feature | Leaflet |
 | --- | --- |
 | Collections, tags, notes, favorites, four layouts, bulk editing | ✅ |
-| A layout for each collection, merging collections | ✅ Next |
-| Search operators, "any of these" searches, filters with counts | ✅ Next |
+| A layout for each collection, merging collections | ✅ |
+| Search operators, "any of these" searches, filters with counts | ✅ |
 | Browser extension, keyboard shortcuts, address bar search | ✅ Chromium and Firefox (signed by Mozilla). Not in the stores yet |
-| Highlights with notes (notes: Pro) | ✅ on web pages and saved copies. In PDF and EPUB files: Next |
+| Highlights with notes (notes: Pro) | ✅ on web pages, saved copies, PDF and EPUB files |
 | Permanent copies of pages (Pro) | ✅ readable and exact copies |
-| Search inside pages (Pro) | 🟡 pages with a saved copy, PDF, EPUB and office files. Video transcripts open on the page: Next |
+| Search inside pages (Pro) | 🟡 pages with a saved copy, PDF, EPUB and office files. Video transcripts when open on the page |
 | Search by meaning (Pro) | ❌ |
 | AI assistant (Pro) | 🟡 assistants you connect yourself, over MCP |
 | Tag and collection suggestions (Pro) | ✅ from your own library, without AI |
 | Reminders (Pro) | 🟡 while the app is running; on Android also when it is closed. No email |
 | Broken links, duplicates (Pro) | ✅ |
-| Automatic backups, also to another place (Pro) | ✅ daily. A second folder: Next |
+| Automatic backups, also to another place (Pro) | ✅ daily, also to a second folder |
 | File uploads | ✅ stored on your computer, with no limit |
-| Import from other services | ✅ the common ones. More: Next |
+| Import from other services | ✅ |
 | Sync between devices | ✅ through a folder you share |
 | Public pages, RSS | 🟡 files you upload yourself. No hosted page or embed |
 | Collaboration on shared collections | ❌ |
@@ -33,7 +32,7 @@ next release.
 | Web app | ❌ |
 | Safari extension | ❌ |
 | Public API and integrations | 🟡 local [API](docs/api.md) on your computer. No hosted integrations |
-| Ten interface languages | 🟡 English. German, Spanish and French: Next |
+| Ten interface languages | 🟡 English, German, Spanish and French |
 
 ## Next
 - **Extension on Firefox Add-ons**, so it can be found and installed from there.
