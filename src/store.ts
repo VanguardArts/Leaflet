@@ -8,6 +8,7 @@ import {
   allBookmarks,
   cloneLibrary,
   containsNode,
+  countNodes,
   findById,
   makeBookmark,
   makeFolder,
@@ -20,9 +21,9 @@ import {
 } from "./model";
 import { parseQuery, type Term } from "./search";
 import { normalizeUrl } from "./urls";
-import type { SortMode, View } from "./views";
-import { LS_LEGACY_HTML, loadLibraryText, saveLibraryText } from "./backend";
-import { parseJson, reassignIds } from "./formats";
+import { viewKey, type SortMode, type View } from "./views";
+import { LS_LEGACY_HTML, loadLibraryText, saveLibraryText, writeBackup } from "./backend";
+import { parseJson, reassignIds, serializeJson } from "./formats";
 import { parseNetscape } from "./parser";
 import type { UpdateMode } from "./updater";
 
@@ -52,6 +53,8 @@ export interface Settings {
   syncFolder: string;
   /** What to call the folder: on Android `syncFolder` is not a readable path. */
   syncFolderName: string;
+  /** Second place for the daily backup, or "". Desktop only. */
+  backupFolder: string;
 }
 
 const SETTINGS_KEY = "leaflet.settings";
@@ -71,6 +74,7 @@ const DEFAULT_SETTINGS: Settings = {
   autoExact: false,
   syncFolder: "",
   syncFolderName: "",
+  backupFolder: "",
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -82,11 +86,19 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+export interface ViewLook {
+  layout?: Layout;
+  sort?: SortMode;
+}
+
 interface UiPrefs {
   layout: Layout;
   sort: SortMode;
   includeNested: boolean;
-  sidebarWidth: number;
+  /** Widths the user chose by dragging, in pixels. */
+  panels: { sidebar?: number; inspector?: number };
+  /** Layout and order chosen for one collection, tag or saved search. */
+  perView: Record<string, ViewLook>;
   inspectorOpen: boolean;
   expanded: string[];
   view: View;
@@ -96,7 +108,8 @@ const uiPrefs = readJson<UiPrefs>(UI_KEY, {
   layout: "list",
   sort: "manual",
   includeNested: false,
-  sidebarWidth: 260,
+  panels: {},
+  perView: {},
   inspectorOpen: true,
   expanded: [],
   view: { kind: "all" },
@@ -111,7 +124,7 @@ export const state = {
   layout: uiPrefs.layout,
   includeNested: uiPrefs.includeNested,
   inspectorOpen: uiPrefs.inspectorOpen,
-  sidebarWidth: uiPrefs.sidebarWidth,
+  panels: uiPrefs.panels,
   expanded: new Set<string>(uiPrefs.expanded),
   /** Selected item ids in the main pane. */
   selection: new Set<string>(),
@@ -150,12 +163,42 @@ export function notify(): void {
   });
 }
 
+/** Layout and order of every view that has none of its own. */
+const usual: Required<ViewLook> = { layout: uiPrefs.layout, sort: uiPrefs.sort };
+const perView = uiPrefs.perView;
+const ownLook = (v: View): boolean => v.kind === "collection" || v.kind === "tag" || v.kind === "search";
+
+/** Show the current view the way it was left. */
+export function applyLook(): void {
+  Object.assign(state, usual, ownLook(state.view) ? perView[viewKey(state.view)] : {});
+}
+
+/** Collections, tags and saved searches remember their own; the rest share one. */
+export function setLook(look: ViewLook): void {
+  if (ownLook(state.view)) {
+    const key = viewKey(state.view);
+    perView[key] = { ...perView[key], ...look };
+  } else Object.assign(usual, look);
+  Object.assign(state, look);
+  saveUiPrefs();
+  notify();
+}
+
+export const hasOwnLook = (v: View): boolean => !!perView[viewKey(v)];
+
+export function resetLook(v: View): void {
+  delete perView[viewKey(v)];
+  applyLook();
+  saveUiPrefs();
+  notify();
+}
+
 export function saveUiPrefs(): void {
   const prefs: UiPrefs = {
-    layout: state.layout,
-    sort: state.sort,
+    ...usual,
+    perView,
     includeNested: state.includeNested,
-    sidebarWidth: state.sidebarWidth,
+    panels: state.panels,
     inspectorOpen: state.inspectorOpen,
     expanded: [...state.expanded],
     view: state.view,
@@ -307,6 +350,26 @@ function scheduleSave(): void {
   saveTimer = window.setTimeout(() => void persistNow(), 400);
 }
 
+const BACKUP_KEY = "leaflet.backupElsewhere";
+
+/** What happened to the last copy in the second backup folder. */
+export const lastBackup = (): { day?: string; folder?: string; error?: string } => readJson(BACKUP_KEY, {});
+
+/** Copy the library to the user's second backup folder, once a day. */
+export async function backupElsewhere(force = false): Promise<void> {
+  const folder = state.settings.backupFolder;
+  const day = new Date().toISOString().slice(0, 10);
+  const last = lastBackup();
+  if (!folder || (!force && last.day === day && last.folder === folder && !last.error)) return;
+  let error: string | undefined;
+  try {
+    await writeBackup(folder, serializeJson(state.lib));
+  } catch (e) {
+    error = String(e);
+  }
+  localStorage.setItem(BACKUP_KEY, JSON.stringify({ day: error ? last.day : day, folder, error }));
+}
+
 export async function persistNow(): Promise<void> {
   window.clearTimeout(saveTimer);
   if (loadFailed) return;
@@ -314,6 +377,7 @@ export async function persistNow(): Promise<void> {
     await saveLibraryText(JSON.stringify({ format: "leaflet-library", version: 1, ...state.lib }));
     state.saveError = null;
     if (state.linkedFile && state.settings.autoSyncFile && fileSyncHook) await fileSyncHook();
+    await backupElsewhere();
   } catch (e) {
     state.saveError = String(e);
     console.error("Leaflet: save failed", e);
@@ -772,6 +836,55 @@ export function mergeDuplicates(): number {
     if (!removed) return false;
   });
   return removed;
+}
+
+/** Move everything in one collection into another and remove the first. */
+export function mergeFolder(fromId: string, intoId: string): boolean {
+  const done = mutate("Merge collections", (lib) => {
+    const from = findById(lib.forest, fromId)?.node;
+    const into = findById(lib.forest, intoId)?.node;
+    if (!from || !into || from === into || from.type !== "folder" || into.type !== "folder" || containsNode(from, intoId)) return false;
+    removeNode(lib.forest, fromId);
+    into.children.push(...from.children);
+    if (from.note && from.note !== into.note) into.note = into.note ? `${into.note}\n\n${from.note}` : from.note;
+  });
+  if (done && state.view.kind === "collection" && state.view.id === fromId) state.view = { kind: "collection", id: intoId };
+  return done;
+}
+
+/** Trash collections that hold no bookmarks at any depth. Returns how many. */
+export function trashEmptyFolders(): number {
+  let removed = 0;
+  mutate("Delete empty collections", (lib) => {
+    const visit = (nodes: Node[], parentId: string | null) => {
+      for (const n of [...nodes]) {
+        if (n.type !== "folder") continue;
+        const inside = countNodes(n.children);
+        if (inside.bookmarks) visit(n.children, n.id);
+        else {
+          nodes.splice(nodes.indexOf(n), 1);
+          lib.trash.push({ node: n, parentId, deletedAt: nowSeconds() });
+          removed += 1 + inside.folders;
+        }
+      }
+    };
+    visit(lib.forest, null);
+    return removed > 0;
+  });
+  if (state.view.kind === "collection" && !findById(state.lib.forest, state.view.id)) state.view = { kind: "all" };
+  return removed;
+}
+
+/** Sort collections by name at every level. Bookmarks keep their order. */
+export function sortAllFolders(): void {
+  mutate("Sort collections", (lib) => {
+    const visit = (nodes: Node[]) => {
+      const folders = nodes.filter((n) => n.type === "folder").sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+      nodes.splice(0, nodes.length, ...folders, ...nodes.filter((n) => n.type !== "folder"));
+      folders.forEach((f) => visit(f.children));
+    };
+    visit(lib.forest);
+  });
 }
 
 /** Sort a folder's direct children (collections first). */

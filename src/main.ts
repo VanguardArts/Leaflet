@@ -16,6 +16,7 @@ import { allBookmarks, countNodes, findById, HIGHLIGHT_COLORS, isFolder, parseTa
 import {
   addFolder,
   addTagsTo,
+  applyLook,
   canRedo,
   canUndo,
   currentFolderId,
@@ -25,11 +26,14 @@ import {
   deleteTag,
   emptyTrash,
   getNode,
+  hasOwnLook,
   importForest,
   isInTrash,
+  lastBackup,
   libraryVersion,
   loadLibrary,
   mergeDuplicates,
+  mergeFolder,
   moveInto,
   moveRelative,
   notify,
@@ -39,16 +43,20 @@ import {
   removeHighlight,
   removeTagFrom,
   renameTag,
+  resetLook,
   restoreFromTrash,
   saveSearch,
   saveUiPrefs,
   setContentSearchHook,
   setFavorite,
   setFileSyncHook,
+  setLook,
   setQuery,
+  sortAllFolders,
   sortFolder,
   state,
   subscribe,
+  trashEmptyFolders,
   undo,
   undoLabel,
   updateHighlight,
@@ -79,15 +87,18 @@ import {
   commandPalette,
   exportDialog,
   folderSelect,
+  mergeDialog,
   moveDialog,
   SEARCH_HELP,
   settingsDialog,
   shortcutsDialog,
   type Command,
 } from "./dialogs";
+import { facetsOf, hasToken, MATCH_ANY, toggleToken, type Facet } from "./filters";
 import {
   computeItems,
   deepCount,
+  duplicateKeys,
   savedSearch,
   SMART_VIEWS,
   smartCounts,
@@ -259,11 +270,13 @@ function buildShell(): void {
     <main class="content">
       <div class="scrim" id="scrim"></div>
       <nav class="sidebar" id="sidebar" aria-label="Collections"></nav>
+      <div class="resizer" data-panel="sidebar" role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabindex="0" title="Drag to resize, double-click to reset"></div>
       <section class="main-pane">
         <div class="main-header" id="main-header"></div>
         <div class="bulk-bar" id="bulk-bar" hidden></div>
         <div class="items" id="items" tabindex="0" role="listbox" aria-multiselectable="true"></div>
       </section>
+      <div class="resizer" data-panel="inspector" role="separator" aria-orientation="vertical" aria-label="Details panel width" tabindex="0" title="Drag to resize, double-click to reset"></div>
       <aside class="inspector-pane" id="inspector-pane">
         <div class="sheet-bar phone-only">
           <button id="btn-close-details" class="btn icon-btn" type="button" aria-label="Back">${I.ICON_BACK}</button>
@@ -296,9 +309,15 @@ function hitsVersion(): number {
   return hitsCount;
 }
 
+let lookKey = "";
+
 const inspectorShown = (): boolean => (phoneLayout() ? detailsOpen : state.inspectorOpen);
 
 function render(): void {
+  if (lookKey !== viewKey(state.view)) {
+    lookKey = viewKey(state.view);
+    applyLook();
+  }
   const key = `${viewKey(state.view)}|${state.query}|${state.sort}|${state.includeNested}`;
   if (key !== lastRenderKey) {
     renderedCount = PAGE_SIZE;
@@ -322,6 +341,7 @@ function render(): void {
   renderStatus();
   if (!state.selection.size) selecting = false;
   $("#inspector-pane").hidden = !inspectorShown();
+  $('[data-panel="inspector"]').hidden = !inspectorShown();
   $<HTMLButtonElement>("#btn-undo").disabled = !canUndo();
   $<HTMLButtonElement>("#btn-redo").disabled = !canRedo();
   $("#btn-undo").title = canUndo() ? `Undo ${undoLabel()} (Ctrl+Z)` : "Nothing to undo";
@@ -347,10 +367,11 @@ const SMART_ICONS: Record<SmartView, string> = {
 
 function renderSidebar(): void {
   const key = `${libraryVersion()}|${viewKey(state.view)}|${tagsCollapsed}|${[...collapsedTags]}|${[...state.expanded]}|${Math.floor(Date.now() / 60_000)}`;
-  if (key === sidebarKey) return;
+  if (key === sidebarKey || renaming) return;
   sidebarKey = key;
   const side = $("#sidebar");
   const scroll = side.scrollTop;
+  const focused = treeKeys ? (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#tree .row")?.dataset.id : undefined;
   const counts = countsNow();
   const frag = document.createDocumentFragment();
 
@@ -434,6 +455,81 @@ function renderSidebar(): void {
   }
   side.replaceChildren(frag);
   side.scrollTop = scroll;
+  // One collection can be reached with Tab; the arrow keys do the rest.
+  const rows = treeRows();
+  const stop = rows.find((r) => r.dataset.id === focused) ?? rows.find((r) => r.matches(".selected")) ?? rows[0];
+  if (stop) stop.tabIndex = 0;
+  if (focused && stop?.dataset.id === focused) stop.focus({ preventScroll: true });
+}
+
+const treeRows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("#tree .row[data-id]")];
+/** The collection tree was last reached with the keyboard, not the mouse. */
+let treeKeys = false;
+/** A collection's name is being edited in the sidebar, so leave it alone. */
+let renaming = false;
+
+/** Edit a collection's name where it stands. */
+function renameInPlace(id: string): void {
+  const node = getNode(id);
+  const title = treeRows().find((r) => r.dataset.id === id)?.querySelector<HTMLElement>(".title");
+  if (!node || renaming) return;
+  if (!title || phoneLayout()) return void renameCollection(id);
+  const input = h("input.rename", { type: "text", value: node.title, spellcheck: false, "aria-label": "Collection name" });
+  const done = (save: boolean) => {
+    if (!renaming) return;
+    renaming = false;
+    sidebarKey = "";
+    const name = input.value.trim();
+    if (save && name && name !== node.title) updateNode(id, { title: name }, "Rename collection");
+    else notify();
+  };
+  for (const type of ["click", "mousedown", "contextmenu"]) input.addEventListener(type, (e) => e.stopPropagation());
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter" || e.key === "Escape") done(e.key === "Enter");
+  });
+  input.addEventListener("blur", () => done(true));
+  renaming = true;
+  title.replaceChildren(input);
+  input.focus();
+  input.select();
+}
+
+function treeKeydown(e: KeyboardEvent, row: HTMLElement): void {
+  const id = row.dataset.id!;
+  const rows = treeRows();
+  const at = rows.indexOf(row);
+  const open = state.expanded.has(id);
+  const parent = row.closest(".children")?.parentElement?.querySelector<HTMLElement>(":scope > .row");
+  const hasChildren = row.hasAttribute("aria-expanded");
+  const go = (r: HTMLElement | null | undefined) => {
+    if (!r) return;
+    row.tabIndex = -1;
+    r.tabIndex = 0;
+    r.focus();
+  };
+  const expand = (on: boolean) => {
+    if (on) state.expanded.add(id);
+    else state.expanded.delete(id);
+    saveUiPrefs();
+    notify();
+  };
+  const keys: Record<string, () => void> = {
+    ArrowDown: () => go(rows[at + 1]),
+    ArrowUp: () => go(rows[at - 1]),
+    Home: () => go(rows[0]),
+    End: () => go(rows[rows.length - 1]),
+    ArrowRight: () => (hasChildren && !open ? expand(true) : hasChildren && go(rows[at + 1])),
+    ArrowLeft: () => (hasChildren && open ? expand(false) : go(parent)),
+    Enter: () => setView({ kind: "collection", id }),
+    " ": () => setView({ kind: "collection", id }),
+    F2: () => renameInPlace(id),
+    Delete: () => void deleteFolder(id),
+  };
+  if (!keys[e.key] || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  keys[e.key]();
 }
 
 function buildFolderRow(node: Node, depth: number): HTMLElement {
@@ -556,11 +652,7 @@ function renderHeader(): void {
       (Object.keys(SORT_LABELS) as SortMode[]).map((s) => ({
         label: SORT_LABELS[s],
         checked: state.sort === s,
-        run: () => {
-          state.sort = s;
-          saveUiPrefs();
-          notify();
-        },
+        run: () => setLook({ sort: s }),
       })),
     ),
   );
@@ -587,6 +679,23 @@ function renderHeader(): void {
       notify();
     },
   });
+  if (v.kind !== "trash") {
+    controls.append(
+      h(
+        "button.btn.icon-btn.toggle.filter-btn",
+        {
+          type: "button",
+          title: "Filter by type, tag, date and more",
+          class: state.terms.length ? "on" : undefined,
+          onclick: (e: MouseEvent) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            showFilters({ x: r.left, y: r.bottom + 4 });
+          },
+        },
+        h("span", { html: I.ICON_FILTER }),
+      ),
+    );
+  }
   controls.append(sortBtn, seg, inspectorToggle);
 
   const top = h("div.main-header-top", {}, h("div.main-title", {}, crumbs, title, count), controls);
@@ -614,9 +723,36 @@ function renderHeader(): void {
 }
 
 function setLayout(l: Layout): void {
-  state.layout = l;
-  saveUiPrefs();
-  notify();
+  setLook({ layout: l });
+}
+
+/** Change the search but stay in this view. */
+function applyQuery(q: string): void {
+  $<HTMLInputElement>("#search").value = q;
+  setQuery(q);
+  syncSearchClear();
+}
+
+function showFilters(anchor: { x: number; y: number }): void {
+  const all = computeItems(state.lib, state.view, { terms: [], sort: "manual", includeNested: state.includeNested });
+  const facets = facetsOf(all, state.query, duplicateKeys(state.lib.forest));
+  // The menu opens again after each choice, so several can be made in a row.
+  const choose = (q: string) => {
+    applyQuery(q);
+    requestAnimationFrame(() => showFilters(anchor));
+  };
+  const section = (heading: string, list: Facet[]): MenuEntry[] =>
+    list.length ? [{ heading }, ...list.map((f) => ({ label: f.label, count: f.count, checked: f.active, run: () => choose(toggleToken(state.query, f.token)) }))] : [];
+  const any = hasToken(state.query, MATCH_ANY);
+  const entries: MenuEntry[] = [
+    ...(state.query.trim() ? [{ label: "Clear search and filters", icon: I.ICON_X, run: () => applyQuery("") }] : []),
+    ...(state.terms.length > 1 || any ? [{ label: "Match any of them", checked: any, run: () => choose(toggleToken(state.query, MATCH_ANY)) }] : []),
+    ...section("Type", facets.types),
+    ...section("Bookmarks", facets.attributes),
+    ...section("Tags", facets.tags),
+    ...section("Added", facets.dates),
+  ];
+  showMenu(entries.length ? entries : [{ heading: "Nothing to filter here" }], anchor.x, anchor.y);
 }
 
 function selectedIds(): string[] {
@@ -643,6 +779,7 @@ function renderBulkBar(): void {
           btn("Tag", I.ICON_TAG, () => void tagDialog(ids)),
           btn("Favorite", I.ICON_STAR, () => setFavorite(ids, !ids.every((id) => getNode(id)?.favorite))),
           btn("Copy links", I.ICON_COPY, () => copyLinks(ids)),
+          btn("Export", I.ICON_EXPORT, () => exportDialog(null, undefined, ids)),
           btn("Remind", I.ICON_BELL, () => reminderDialog(ids)),
           btn("Save copies", I.ICON_READER, () => void archiveMany(ids)),
           btn("Refresh", I.ICON_REFRESH, () => void refreshMetadata(ids)),
@@ -676,6 +813,20 @@ async function tagDialog(ids: string[]): Promise<void> {
   if (!value) return;
   const tags = parseTags(value);
   if (tags.length) addTagsTo(ids, tags);
+}
+
+/** Pick one of the tags that the given bookmarks have, and take it off. */
+function untagMenu(ids: string[], x: number, y: number): void {
+  const counts = new Map<string, number>();
+  for (const id of ids) for (const t of getNode(id)?.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+  showMenu(
+    [
+      { heading: "Remove a tag" },
+      ...[...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => ({ label: `#${t}`, icon: I.ICON_TAG, count: ids.length > 1 ? n : 0, run: () => removeTagFrom(ids, t) })),
+    ],
+    x,
+    y,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1278,6 +1429,11 @@ function renderStatus(): void {
   save.textContent = state.saveError ? "⚠ Save failed" : "Saved";
   save.title = state.saveError ?? "Your library is saved automatically";
   save.classList.toggle("dirty", !!state.saveError);
+  const backupError = state.settings.backupFolder && lastBackup().error;
+  if (!state.saveError && backupError) {
+    save.textContent = "Saved · ⚠ backup folder";
+    save.title = `The copy in ${state.settings.backupFolder} failed: ${backupError}`;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1366,6 +1522,11 @@ async function deleteFolder(id: string): Promise<void> {
   trashWithUndo([id]);
 }
 
+function mergeWithToast(id: string, into: string): void {
+  const [from, target] = [getNode(id)?.title, getNode(into)?.title];
+  if (mergeFolder(id, into)) toast(`Merged “${from}” into “${target}”`, { label: "Undo", run: () => undo() });
+}
+
 function showFolderMenu(id: string, anchor: HTMLElement | { x: number; y: number }): void {
   const node = getNode(id);
   if (!node) return;
@@ -1374,11 +1535,13 @@ function showFolderMenu(id: string, anchor: HTMLElement | { x: number; y: number
     { label: "Add bookmark here", icon: I.ICON_PLUS, run: () => openAddDialog(id) },
     { label: "New sub-collection", icon: I.ICON_FOLDER, run: () => void newCollection(id) },
     "separator",
-    { label: "Rename", hint: "F2", run: () => void renameCollection(id) },
+    { label: "Rename", hint: "F2", run: () => renameInPlace(id) },
+    { label: "Merge into…", icon: I.ICON_MOVE, run: () => mergeDialog(node, (into) => mergeWithToast(id, into)) },
     { label: "Edit details", run: () => ((state.focusId = id), (state.inspectorOpen = true), notify()) },
     { label: "Sort by name", icon: I.ICON_SORT, run: () => sortFolder(id, "title") },
     { label: "Sort by newest", run: () => sortFolder(id, "newest") },
     { label: "Sort by site", run: () => sortFolder(id, "domain") },
+    ...(hasOwnLook({ kind: "collection", id }) ? [{ label: "Use the usual layout and order", run: () => resetLook({ kind: "collection", id }) }] : []),
     "separator",
     { label: "Open all links", icon: I.ICON_OPEN, run: () => void openBookmarks(allBookmarks(node.children).map((i) => i.node.id)) },
     { label: "Fetch missing details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(allBookmarks(node.children).map((i) => i.node.id), false) },
@@ -1458,15 +1621,18 @@ function showItemMenu(id: string, x: number, y: number): void {
         run: () => setFavorite(ids, !ids.every((i) => getNode(i)?.favorite)),
       },
       { label: "Add tags…", icon: I.ICON_TAG, hint: "T", run: () => void tagDialog(ids) },
+      ...(ids.some((i) => getNode(i)?.tags?.length) ? [{ label: "Remove a tag…", run: () => untagMenu(ids, x, y) }] : []),
       { label: "Move to…", icon: I.ICON_MOVE, hint: "M", run: () => moveDialog(ids.length, (f) => moveWithToast(ids, f)) },
       ...(!many ? [{ label: "Edit title", hint: "E", run: () => editTitle(id) }] : []),
       "separator",
       ...(!many && node.archivedAt ? [{ label: "Read saved copy", icon: I.ICON_READER, hint: "R", run: () => void openReader(id) }] : []),
       ...(!many && isWebUrl(node.url) ? [{ label: "View exact copy", icon: I.ICON_READER, run: () => void openExact(id) }] : []),
       { label: many ? "Save copies of pages" : node.archivedAt ? "Save a new copy" : "Save a copy of the page", icon: I.ICON_READER, run: () => void archiveMany(ids) },
+      ...(!many && isWebUrl(node.url) ? [{ label: "Find in the Wayback Machine", icon: I.ICON_CLOCK, run: () => void openLink(`https://web.archive.org/web/${node.url}`) }] : []),
       { label: "Remind me…", icon: I.ICON_BELL, run: () => reminderDialog(ids) },
       { label: "Refresh details", icon: I.ICON_REFRESH, run: () => void refreshMetadata(ids) },
       { label: "Check link" + (many ? "s" : ""), icon: I.ICON_BROKEN, run: () => void checkLinksFor(ids) },
+      { label: many ? "Export these…" : "Export…", icon: I.ICON_EXPORT, run: () => exportDialog(null, undefined, ids) },
       "separator",
       { label: "Delete", icon: I.ICON_TRASH, hint: "Del", danger: true, run: () => trashWithUndo(ids) },
     ],
@@ -1601,7 +1767,7 @@ function bindSidebar(): void {
       return notify();
     }
     if (isDoubleClick(id)) {
-      void renameCollection(id);
+      renameInPlace(id);
       return;
     }
     setView({ kind: "collection", id });
@@ -1636,8 +1802,11 @@ function bindSidebar(): void {
       showMenu([{ label: "New collection", icon: I.ICON_PLUS, run: () => void newCollection(null) }], e.clientX, e.clientY);
     }
   });
+  side.addEventListener("mousedown", () => (treeKeys = false));
+  document.addEventListener("keydown", (e) => e.key === "Tab" && (treeKeys = true), true);
   side.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
+    if (treeKeys && t.matches("#tree .row[data-id]")) return treeKeydown(e, t);
     if (e.key === "Enter" || e.key === " ") {
       if (t.matches("[data-view], [data-tag], [data-search], #tags-heading")) {
         e.preventDefault();
@@ -1645,6 +1814,66 @@ function bindSidebar(): void {
       }
     }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Panel widths
+// ---------------------------------------------------------------------------
+
+const PANEL_LIMITS = { sidebar: [170, 520], inspector: [260, 680] } as const;
+type Panel = keyof typeof PANEL_LIMITS;
+
+function applyPanels(): void {
+  for (const p of Object.keys(PANEL_LIMITS) as Panel[]) {
+    const w = state.panels[p];
+    if (w) $(".content").style.setProperty(`--${p}-w`, `${w}px`);
+    else $(".content").style.removeProperty(`--${p}-w`);
+  }
+}
+
+function bindResizers(): void {
+  for (const bar of document.querySelectorAll<HTMLElement>(".resizer")) {
+    const panel = bar.dataset.panel as Panel;
+    const other = panel === "sidebar" ? "#inspector-pane" : "#sidebar";
+    const el = $(panel === "sidebar" ? "#sidebar" : "#inspector-pane");
+    const resize = (width: number) => {
+      const [min, max] = PANEL_LIMITS[panel];
+      // Always leave room for the bookmarks between the panels.
+      const room = $(".content").clientWidth - $(other).offsetWidth - 320;
+      state.panels[panel] = Math.round(Math.max(min, Math.min(width, max, room)));
+      applyPanels();
+    };
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      bar.setPointerCapture(e.pointerId);
+      const [x, width] = [e.clientX, el.offsetWidth];
+      const move = (m: PointerEvent) => resize(width + (panel === "sidebar" ? m.clientX - x : x - m.clientX));
+      bar.classList.add("active");
+      bar.addEventListener("pointermove", move);
+      bar.addEventListener(
+        "lostpointercapture",
+        () => {
+          bar.removeEventListener("pointermove", move);
+          bar.classList.remove("active");
+          saveUiPrefs();
+        },
+        { once: true },
+      );
+    });
+    bar.addEventListener("dblclick", () => {
+      delete state.panels[panel];
+      applyPanels();
+      saveUiPrefs();
+    });
+    bar.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      resize(el.offsetWidth + ((e.key === "ArrowRight") === (panel === "sidebar") ? 16 : -16));
+      saveUiPrefs();
+    });
+  }
+  applyPanels();
 }
 
 // ---------------------------------------------------------------------------
@@ -1989,7 +2218,7 @@ function bindToolbar(): void {
     showMenuAt(e.currentTarget as HTMLElement, [
       { label: "Import file into a new collection…", icon: I.ICON_IMPORT, hint: "Ctrl+I", run: () => void importFromFile() },
       { label: "Open & link a bookmarks.html…", icon: I.ICON_FOLDER_OPEN, hint: "Ctrl+O", run: () => void openAndLinkFile() },
-      { heading: "Supports browser HTML exports, Raindrop, Pocket & Pinboard, Leaflet JSON, CSV and plain URL lists" },
+      { heading: "Reads browser exports, Raindrop, Pocket, Pinboard, Instapaper, Readwise Reader, Evernote, Toby, and most CSV, JSON and text lists" },
     ]),
   );
   on("#btn-export", (e) =>
@@ -2036,7 +2265,15 @@ function toolsMenu(): MenuEntry[] {
     "separator",
     { label: "Expand all collections", run: () => expandAll(true) },
     { label: "Collapse all collections", run: () => expandAll(false) },
-    { label: "Sort top level by name", icon: I.ICON_SORT, run: () => sortFolder(null, "title") },
+    { label: "Sort all collections by name", icon: I.ICON_SORT, run: () => sortAllFolders() },
+    {
+      label: "Delete empty collections",
+      icon: I.ICON_TRASH,
+      run: () => {
+        const n = trashEmptyFolders();
+        toast(n ? `Moved ${n} empty collection${n === 1 ? "" : "s"} to the trash` : "No empty collections", n ? { label: "Undo", run: () => undo() } : undefined);
+      },
+    },
   ];
 }
 
@@ -2089,7 +2326,7 @@ function openPalette(): void {
     const cmds: Command[] = [
       { group: "Actions", label: "Add bookmark", icon: I.ICON_PLUS, hint: "Ctrl+N", run: () => openAddDialog() },
       { group: "Actions", label: "New collection", icon: I.ICON_FOLDER, hint: "Ctrl+Shift+N", run: () => void newCollection(currentFolderId()) },
-      { group: "Actions", label: "Import bookmarks", icon: I.ICON_IMPORT, keywords: "html csv json pocket raindrop pinboard", run: () => void importFromFile() },
+      { group: "Actions", label: "Import bookmarks", icon: I.ICON_IMPORT, keywords: "html csv json pocket raindrop pinboard evernote instapaper toby omnivore", run: () => void importFromFile() },
       { group: "Actions", label: "Export library", icon: I.ICON_EXPORT, keywords: "backup html csv markdown json", run: () => exportDialog() },
       { group: "Actions", label: "Open & link bookmarks file", icon: I.ICON_FOLDER_OPEN, run: () => void openAndLinkFile() },
       { group: "Actions", label: "Check all links", icon: I.ICON_BROKEN, keywords: "broken dead", run: () => void checkLinksFor(allBookmarks(state.lib.forest).map((i) => i.node.id)) },
@@ -2215,7 +2452,7 @@ function bindKeyboard(): void {
         if (ids.length === 1) {
           e.preventDefault();
           editTitle(ids[0]);
-        } else if (e.key === "F2" && state.view.kind === "collection") void renameCollection(state.view.id);
+        } else if (e.key === "F2" && state.view.kind === "collection") renameInPlace(state.view.id);
         break;
       case "f":
         if (ids.length) setFavorite(ids, !ids.every((id) => getNode(id)?.favorite));
@@ -2298,6 +2535,7 @@ async function init(): Promise<void> {
   buildShell();
   applyAppearance();
   bindSidebar();
+  bindResizers();
   bindItems();
   bindToolbar();
   bindKeyboard();

@@ -239,6 +239,8 @@ export interface MenuItem {
   label: string;
   icon?: string;
   hint?: string;
+  /** Like a hint, and shown on phones too. */
+  count?: number;
   danger?: boolean;
   disabled?: boolean;
   checked?: boolean;
@@ -276,6 +278,7 @@ export function showMenu(entries: MenuEntry[], x: number, y: number): void {
         h("span.menu-icon", { html: e.checked ? "✓" : e.icon ?? "" }),
         h("span.menu-label", { textContent: e.label }),
         e.hint ? h("span.menu-hint", { textContent: e.hint }) : null,
+        e.count ? h("span.menu-count", { textContent: e.count.toLocaleString() }) : null,
       );
       menu.append(btn);
     }

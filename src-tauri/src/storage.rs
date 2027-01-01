@@ -106,17 +106,57 @@ pub fn save_library(app: AppHandle, json: String) -> Result<(), String> {
     Ok(())
 }
 
-fn backup_names(dir: &PathBuf) -> Vec<String> {
+fn backup_names(dir: &Path) -> Vec<String> {
+    dated_names(dir, "library-")
+}
+
+/// Files called `<prefix>YYYY-MM-DD.json`, oldest first. Nothing else matches,
+/// so a backup folder can hold the user's own files too.
+fn dated_names(dir: &Path, prefix: &str) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir)
         .map(|rd| {
             rd.filter_map(|e| e.ok())
                 .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n.starts_with("library-") && n.ends_with(".json"))
+                .filter(|n| {
+                    n.strip_prefix(prefix)
+                        .and_then(|r| r.strip_suffix(".json"))
+                        .is_some_and(is_date)
+                })
                 .collect()
         })
         .unwrap_or_default();
     names.sort();
     names
+}
+
+fn is_date(s: &str) -> bool {
+    s.len() == 10
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        })
+}
+
+/// Copy the library into a folder the user picked, one file a day, newest 30
+/// kept. A folder that is missing (an unplugged drive) is never created.
+#[cfg(desktop)]
+#[tauri::command(async)]
+pub fn write_backup(folder: String, json: String) -> Result<(), String> {
+    write_dated(Path::new(&folder), &json, &date_string(now_secs()))
+}
+
+#[cfg(desktop)]
+fn write_dated(dir: &Path, json: &str, day: &str) -> Result<(), String> {
+    const PREFIX: &str = "leaflet-backup-";
+    if !dir.is_dir() {
+        return Err("The folder can't be found. Is the drive connected?".into());
+    }
+    atomic_write(&dir.join(format!("{PREFIX}{day}.json")), json)?;
+    let names = dated_names(dir, PREFIX);
+    for old in names.iter().take(names.len().saturating_sub(30)) {
+        let _ = fs::remove_file(dir.join(old));
+    }
+    Ok(())
 }
 
 /// Backup file names, oldest first.
@@ -140,7 +180,34 @@ pub fn data_dir(app: AppHandle) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::date_string;
+    use super::{date_string, write_dated};
+    use std::fs;
+
+    #[test]
+    fn second_backup_folder() {
+        let dir = std::env::temp_dir().join(format!("leaflet-backup-test-{}", std::process::id()));
+        assert!(write_dated(&dir, "{}", "2026-01-01").is_err());
+        assert!(!dir.exists());
+        fs::create_dir(&dir).unwrap();
+        for own in [
+            "leaflet-backup-old.json",
+            "notes.txt",
+            "library-2020-01-01.json",
+        ] {
+            fs::write(dir.join(own), "mine").unwrap();
+        }
+        for day in 1..=31 {
+            write_dated(&dir, "{}", &format!("2026-01-{day:02}")).unwrap();
+        }
+        write_dated(&dir, "[]", "2026-01-31").unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 30 + 3);
+        assert!(!dir.join("leaflet-backup-2026-01-01.json").exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("leaflet-backup-2026-01-31.json")).unwrap(),
+            "[]"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn civil_dates() {

@@ -6,7 +6,13 @@ import {
   canUndo,
   deleteTag,
   emptyTrash,
+  applyLook,
   mergeDuplicates,
+  mergeFolder,
+  resetLook,
+  setLook,
+  sortAllFolders,
+  trashEmptyFolders,
   moveInto,
   redo,
   renameTag,
@@ -94,5 +100,64 @@ describe("store mutations", () => {
     expect(kept.note).toBe("hi");
     expect(kept.favorite).toBe(true);
     expect(state.lib.trash[0].node.id).toBe(newer.id);
+  });
+});
+
+describe("collection tools", () => {
+  it("merges one collection into another, but never into itself", () => {
+    const a = addFolder(null, "A");
+    const inner = addFolder(a.id, "Inner");
+    const b = addFolder(null, "B");
+    addBookmark(a.id, { url: "https://a.test", title: "one" });
+    state.view = { kind: "collection", id: a.id };
+    expect(mergeFolder(a.id, inner.id)).toBe(false);
+    expect(mergeFolder(a.id, a.id)).toBe(false);
+    expect(mergeFolder(a.id, b.id)).toBe(true);
+    expect(state.view).toEqual({ kind: "collection", id: b.id });
+    expect(findById(state.lib.forest, a.id)).toBeNull();
+    expect(findById(state.lib.forest, b.id)!.node.children.map((n) => n.title).sort()).toEqual(["Inner", "one"]);
+    undo();
+    expect(findById(state.lib.forest, a.id)!.node.children).toHaveLength(2);
+  });
+
+  it("removes only collections without bookmarks at any depth", () => {
+    const full = addFolder(null, "Full");
+    const deep = addFolder(full.id, "Deep");
+    addBookmark(deep.id, { url: "https://a.test", title: "one" });
+    addFolder(full.id, "Hollow");
+    addFolder(addFolder(null, "Empty").id, "Also empty");
+    expect(trashEmptyFolders()).toBe(3);
+    expect(state.lib.forest.map((n) => n.title)).toEqual(["Full"]);
+    expect(findById(state.lib.forest, full.id)!.node.children.map((n) => n.title)).toEqual(["Deep"]);
+    expect(state.lib.trash).toHaveLength(2);
+    expect(trashEmptyFolders()).toBe(0);
+  });
+
+  it("sorts collections at every level and leaves bookmarks in order", () => {
+    const z = addFolder(null, "Z");
+    addFolder(null, "a 10");
+    addFolder(null, "a 2");
+    addBookmark(z.id, { url: "https://b.test", title: "b" }, false);
+    addBookmark(z.id, { url: "https://a.test", title: "a" }, false);
+    const before = findById(state.lib.forest, z.id)!.node.children.map((n) => n.title);
+    sortAllFolders();
+    expect(state.lib.forest.map((n) => n.title)).toEqual(["a 2", "a 10", "Z"]);
+    expect(findById(state.lib.forest, z.id)!.node.children.map((n) => n.title)).toEqual(before);
+  });
+
+  it("remembers a layout for each collection", () => {
+    const f = addFolder(null, "Pictures");
+    setLook({ layout: "list", sort: "manual" });
+    state.view = { kind: "collection", id: f.id };
+    setLook({ layout: "moodboard" });
+    state.view = { kind: "all" };
+    applyLook();
+    expect(state.layout).toBe("list");
+    setLook({ sort: "newest" });
+    state.view = { kind: "collection", id: f.id };
+    applyLook();
+    expect([state.layout, state.sort]).toEqual(["moodboard", "newest"]);
+    resetLook(state.view);
+    expect(state.layout).toBe("list");
   });
 });

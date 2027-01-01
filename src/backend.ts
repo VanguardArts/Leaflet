@@ -48,6 +48,11 @@ export async function listBackups(): Promise<string[]> {
   return invoke<string[]>("list_backups");
 }
 
+/** Write today's backup into a folder the user picked (desktop only). */
+export async function writeBackup(folder: string, json: string): Promise<void> {
+  if (isTauri() && !isAndroid()) await native("write_backup", { folder, json });
+}
+
 export async function readBackup(name: string): Promise<string> {
   return invoke<string>("read_backup", { name });
 }

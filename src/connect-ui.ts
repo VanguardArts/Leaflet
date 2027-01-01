@@ -3,7 +3,8 @@
 import { copyText, openLink } from "./actions";
 import { isAndroid, isTauri, native } from "./backend";
 import { applyBridgeSetting, bridgeStatus } from "./bridge";
-import { saveSettings, state } from "./store";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { backupElsewhere, lastBackup, saveSettings, state } from "./store";
 import { syncNow, syncStatus, turnSyncOff, turnSyncOn } from "./sync";
 import { formatDate, h, openModal, relativeTime, toast } from "./ui";
 
@@ -150,4 +151,42 @@ export function syncSettings(): HTMLElement[] {
   };
   draw();
   return [h("h3.settings-h", { textContent: "Sync between devices" }), box];
+}
+
+/** A second place for the daily backup, such as another drive. */
+export function backupFolderSettings(): HTMLElement[] {
+  if (!isTauri() || isAndroid()) return [];
+  const box = h("div.backup-elsewhere");
+  const use = async (folder: string) => {
+    state.settings.backupFolder = folder;
+    saveSettings();
+    await backupElsewhere(true);
+    draw();
+  };
+  const choose = async () => {
+    const folder = await openDialog({ directory: true, title: "Choose a folder for backups" });
+    if (typeof folder === "string") await use(folder);
+  };
+  const draw = () => {
+    const folder = state.settings.backupFolder;
+    const last = lastBackup();
+    box.replaceChildren(
+      h("p.muted", {
+        textContent: !folder
+          ? "You can also keep a copy somewhere else, such as another drive or a folder your cloud storage watches."
+          : last.error
+            ? `Backup problem in ${folder}: ${last.error}`
+            : `Also copied once a day to ${folder} (newest 30 kept). Last copy: ${last.day ?? "none yet"}. Saved pages and files are not included.`,
+      }),
+      h(
+        "div.row-inline",
+        {},
+        h("button.btn.secondary", { type: "button", textContent: folder ? "Change folder…" : "Choose a folder…", onclick: () => void choose() }),
+        folder ? h("button.btn.secondary", { type: "button", textContent: "Copy now", onclick: () => void use(folder) }) : null,
+        folder ? h("button.btn.secondary", { type: "button", textContent: "Turn off", title: "Backups already there stay", onclick: () => void use("") }) : null,
+      ),
+    );
+  };
+  draw();
+  return [box];
 }

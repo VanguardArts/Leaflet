@@ -65,6 +65,8 @@ pub fn run() {
             archive::load_sync_state,
             archive::save_sync_state,
             #[cfg(desktop)]
+            storage::write_backup,
+            #[cfg(desktop)]
             bridge::bridge_start,
             #[cfg(desktop)]
             bridge::bridge_stop,

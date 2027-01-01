@@ -52,6 +52,7 @@ export const ICON_COMMAND = S(`<path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3
 export const ICON_NOTE = S(`<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>`);
 export const ICON_RESTORE = S(`<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>`);
 export const ICON_DUPES = S(`<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h11"/>`);
+export const ICON_FILTER = S(`<path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/>`);
 export const ICON_SORT = S(`<path d="M3 6h13M3 12h9M3 18h5"/><path d="M18 9V21M15 18l3 3 3-3"/>`);
 export const ICON_PIN_NESTED = S(`<path d="M3 4h7v7H3zM14 13h7v7h-7z"/><path d="M6.5 11v5.5H14"/>`);
 

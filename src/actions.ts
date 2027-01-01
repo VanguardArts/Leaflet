@@ -296,13 +296,13 @@ export function quickAddUrls(urls: string[], folderId: string | null): void {
 // Files: open / import / export / linked-file sync
 // ---------------------------------------------------------------------------
 
-const IMPORT_EXTENSIONS = ["html", "htm", "json", "csv", "txt", "md"];
+const IMPORT_EXTENSIONS = ["html", "htm", "json", "csv", "txt", "md", "enex"];
 
 async function pickTextFile(): Promise<{ text: string; name: string; path?: string } | null> {
   if (isTauri()) {
     const selected = await openDialog({
       multiple: false,
-      filters: [{ name: "Bookmarks (HTML, JSON, CSV, text)", extensions: IMPORT_EXTENSIONS }],
+      filters: [{ name: "Bookmarks (HTML, JSON, CSV, Evernote, text)", extensions: IMPORT_EXTENSIONS }],
     });
     const path = Array.isArray(selected) ? selected[0] : selected;
     if (!path) return null;
@@ -395,11 +395,12 @@ export function downloadText(text: string, filename: string, mime: string): void
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Export the whole library, or just one collection. */
-export async function exportLibrary(format: ExportFormat, folderId: string | null = null, notes = false): Promise<void> {
+/** Export the whole library, one collection, or the given bookmarks. */
+export async function exportLibrary(format: ExportFormat, folderId: string | null = null, notes = false, ids?: string[]): Promise<void> {
   const fmt = EXPORT_FORMATS.find((f) => f.id === format)!;
   const folder = folderId ? findById(state.lib.forest, folderId)?.node : null;
-  const lib = folder ? { forest: folder.children, trash: [] } : state.lib;
+  const chosen = ids?.map(getNode).filter((n): n is Node => !!n);
+  const lib = chosen ? { forest: chosen, trash: [] } : folder ? { forest: folder.children, trash: [] } : state.lib;
   const text = exportAs(format, lib, { title: folder?.title ?? "Bookmarks", notes });
   const stem = folder ? folder.title.replace(/[^\w\- ]+/g, "").trim() || "collection" : "leaflet-bookmarks";
   const filename = `${stem}.${fmt.ext}`;

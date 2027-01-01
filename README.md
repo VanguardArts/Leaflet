@@ -165,6 +165,8 @@ your platform. This **permanently removes your library and its backups**. A
 - **Suggestions** for tags and the collection, worked out on your device from how
   you filed similar links.
 - **Notes & favorites**: attach a note to any link and star the important ones.
+- **Collection tools**: merge one collection into another, delete empty ones, and
+  sort them all by name (next release).
 - **Smart views**: All bookmarks, Unsorted, Favorites, Recently added,
   Highlights, Reminders, Untagged, Duplicates, Broken links, and Trash.
 - **Files**: keep PDFs, images, e-books and other files next to your links.
@@ -178,7 +180,7 @@ your platform. This **permanently removes your library and its backups**. A
 **See**
 - **Four layouts**: List, Cards (with cover images), Headlines (dense) and
   Moodboard (masonry), with seven sort orders and an optional "include nested
-  collections" mode.
+  collections" mode. From the next release, each collection remembers its own.
 - **Rich previews**: the desktop app fetches each page's title, description,
   preview image and favicon directly from the site, with no third-party
   services. You can turn this off for a fully offline UI.
@@ -205,6 +207,10 @@ your platform. This **permanently removes your library and its backups**. A
   titles, URLs, notes, descriptions, tags, highlights and the text of saved
   copies. From 0.7.0 it also looks inside PDF, EPUB, Word, PowerPoint,
   OpenDocument and text files.
+- **Filter menu and more operators** (next release): filter by type, tag and date
+  with counts, `match:or` for any of the words, `title:`, `note:`, `link:`,
+  `excerpt:`, `highlight:`, `created:2024-05` and `updated:>2024`. Raindrop's own
+  operators work too.
 - **Saved searches** that stay in the sidebar.
 - **Large libraries**: tested with 5,500 and 55,000 bookmarks.
 - **Command palette** (<kbd>Ctrl</kbd>+<kbd>K</kbd>): jump to any collection,
@@ -218,7 +224,7 @@ your platform. This **permanently removes your library and its backups**. A
   after a configurable number of days.
 - **Undo / redo** for every change (100 steps), **automatic saving** to the
   app-data folder, and **daily rotating backups** (last 14 days, restorable from
-  Settings).
+  Settings). The next release can also copy them to a second folder.
 
 **Connect**
 - **Scripts and AI assistants** (0.7.0): a local API and an MCP server let tools you
@@ -238,6 +244,8 @@ your platform. This **permanently removes your library and its backups**. A
   **Pocket** and **Pinboard** exports (HTML or JSON), **CSV**, Leaflet JSON
   backups, or any text containing URLs. Tags, notes, covers and favorites come
   along. Imports land in a new collection, so nothing is overwritten.
+- **More sources** (next release): Instapaper, Readwise Reader, Diigo, Toby,
+  Omnivore, Evernote web clips, and Firefox and Chromium bookmark files.
 - **Export** the whole library or a single collection to Netscape HTML, lossless
   Leaflet JSON, Raindrop-compatible CSV, or Markdown.
 - **Linked file sync**: open a `bookmarks.html` and Leaflet updates it after

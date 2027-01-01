@@ -6,34 +6,49 @@ replaces Raindrop for you.
 
 ## Compared with Raindrop.io (January 2027)
 
-| Raindrop feature | Leaflet 0.8 |
+✅ has it · 🟡 partly · ❌ missing. "Next" means it is on `main` and comes with the
+next release.
+
+| Raindrop feature | Leaflet |
 | --- | --- |
-| Collections, tags, notes, favorites, layouts, bulk editing | ✅ |
+| Collections, tags, notes, favorites, four layouts, bulk editing | ✅ |
+| A layout for each collection, merging collections | ✅ Next |
+| Search operators, "any of these" searches, filters with counts | ✅ Next |
 | Browser extension, keyboard shortcuts, address bar search | ✅ Chromium and Firefox (signed by Mozilla). Not in the stores yet |
-| Highlights | ✅ with notes |
+| Highlights with notes (notes: Pro) | 🟡 on web pages and saved copies. Not inside PDF and EPUB files |
 | Permanent copies of pages (Pro) | ✅ readable and exact copies |
-| Search inside pages (Pro) | ✅ for pages with a saved copy, and inside PDF, EPUB and office files. Not video transcripts |
-| Reminders (Pro) | ✅ while the app is running; on Android also when it is closed |
+| Search inside pages (Pro) | 🟡 pages with a saved copy, PDF, EPUB and office files. Not video transcripts |
+| Search by meaning (Pro) | ❌ |
+| AI assistant (Pro) | 🟡 assistants you connect yourself, over MCP |
+| Tag and collection suggestions (Pro) | ✅ from your own library, without AI |
+| Reminders (Pro) | 🟡 while the app is running; on Android also when it is closed. No email |
 | Broken links, duplicates (Pro) | ✅ |
-| Automatic backups (Pro) | ✅ daily, on your computer |
+| Automatic backups, also to another place (Pro) | ✅ daily. A second folder: Next |
 | File uploads | ✅ stored on your computer, with no limit |
-| Tag and collection suggestions (Pro: AI) | ✅ from your own library, without AI |
+| Import from other services | ✅ the common ones. More: Next |
 | Sync between devices | ✅ through a folder you share |
-| Public pages | ✅ as a web page you upload yourself |
-| Mobile apps | ✅ [Android](docs/android.md). No iPhone app |
-| Web app | ❌ |
+| Public pages, RSS | 🟡 files you upload yourself. No hosted page or embed |
 | Collaboration on shared collections | ❌ |
-| AI assistant and semantic search (Pro) | Assistants you connect yourself, over MCP. No semantic search |
-| Public API and integrations | ✅ local [API](docs/api.md) on your computer. No hosted integrations |
+| Mobile apps | 🟡 [Android](docs/android.md). No iPhone app |
+| Web app | ❌ |
 | Safari extension | ❌ |
+| Public API and integrations | 🟡 local [API](docs/api.md) on your computer. No hosted integrations |
+| Ten interface languages | ❌ English only |
 
 ## Next
-- **Extension in the stores**: Chrome Web Store and Firefox Add-ons.
+- **Highlights inside PDF and EPUB files**, with a built-in viewer.
 - **Android app**: updates from inside the app.
+- **Extension**: a side panel, and saving with one click.
+- **Translations** of the interface.
+- **Extension in the stores**: Chrome Web Store and Firefox Add-ons.
 - **Code signing** for Windows and macOS builds.
 
 ## Later
-- **Resizable sidebar and details panel**, and a compact density setting.
-- **Inline rename** and keyboard navigation in the sidebar tree.
-- **Local semantic search**, if it can run well without sending data anywhere.
-- **Safari extension.**
+- **Local search by meaning**, if it can run well without sending data anywhere.
+- **Video transcripts** in search.
+- **A compact density setting.**
+- **Safari extension and iPhone app.** Both need a Mac and a paid Apple account.
+
+## Needs a server
+A web app, hosted public pages and collaboration would need a server that someone
+runs. Leaflet works without one today.

@@ -6,6 +6,30 @@ All notable changes to Leaflet are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+- **Filter menu** next to the sort order: narrow any view by type, tag, date and
+  more, with counts, and combine as many as you like.
+- **More search operators**: `match:or` finds any of the words instead of all,
+  `title:`, `note:`, `link:`, `excerpt:` and `highlight:` look in one place, and
+  `created:` and `updated:` take a year, month or day. Raindrop's own operators
+  are understood as well.
+- **Merge a collection** into another, **delete empty collections**, and **sort all
+  collections** by name.
+- **Import** from Instapaper, Readwise Reader, Diigo, Toby, Omnivore, Evernote web
+  clips, the bookmark files of Firefox and Chromium browsers, and most other lists
+  of links in JSON.
+- **Export** only the selected bookmarks, only your highlights, or plain links.
+- **A second backup folder**, such as another drive, which gets a copy of the
+  library once a day (on computers).
+- **Find in the Wayback Machine** for any bookmark, useful when its link is broken.
+- **Resizable sidebar and details panel.** Double-click the edge to reset.
+- Remove a tag from several bookmarks at once from their menu.
+
+### Changed
+- Each collection, tag and saved search remembers its own layout and order.
+  Others keep sharing one.
+- Collections are renamed in place, and the sidebar tree works with the arrow keys.
+
 ## [0.8.0] - 2027-01-01
 
 ### Added

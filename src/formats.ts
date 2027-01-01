@@ -2,18 +2,19 @@
 //
 //   Import: Netscape HTML (any browser, Raindrop, Pocket, Pinboard HTML),
 //           Leaflet JSON backups, CSV (Raindrop / generic url,title,... CSV),
-//           Pinboard JSON, and plain text lists of URLs.
+//           Pinboard JSON, other apps (see importers.ts), and lists of URLs.
 //   Export: Netscape HTML, Leaflet JSON (lossless, includes trash),
-//           CSV (Raindrop-compatible columns), Markdown.
+//           CSV (Raindrop-compatible columns), Markdown, plain links.
 
 import { serializeFeed } from "./feed";
 import type { Highlight, Library, Node, SavedSearch } from "./model";
 import { allBookmarks, HIGHLIGHT_COLORS, makeBookmark, makeFolder, makeId, nowSeconds, parseTags, walk } from "./model";
+import { parseEnex, parseOtherJson, readDate, readTags } from "./importers";
 import { parseNetscape, serializeNetscape } from "./parser";
 import { serializeSharePage, type ShareOptions } from "./share-page";
 import { safeUrl } from "./urls";
 
-export type ExportFormat = "rss" | "html" | "page" | "json" | "csv" | "md";
+export type ExportFormat = "rss" | "html" | "page" | "json" | "csv" | "md" | "highlights" | "txt";
 
 export const EXPORT_FORMATS: { id: ExportFormat; label: string; ext: string; mime: string }[] = [
   { id: "html", label: "Netscape HTML (browsers, Raindrop, …)", ext: "html", mime: "text/html" },
@@ -22,6 +23,8 @@ export const EXPORT_FORMATS: { id: ExportFormat; label: string; ext: string; mim
   { id: "json", label: "Leaflet JSON backup (lossless)", ext: "json", mime: "application/json" },
   { id: "csv", label: "CSV spreadsheet", ext: "csv", mime: "text/csv" },
   { id: "md", label: "Markdown", ext: "md", mime: "text/markdown" },
+  { id: "highlights", label: "Highlights and notes (Markdown)", ext: "md", mime: "text/markdown" },
+  { id: "txt", label: "Links only (text)", ext: "txt", mime: "text/plain" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -179,15 +182,17 @@ export function parseCsv(text: string): Node[] | null {
   const rows = parseCsvRows(text.replace(/^﻿/, ""));
   if (rows.length < 2) return null;
   const header = rows[0].map((h) => h.trim().toLowerCase());
-  const col = (...names: string[]) => header.findIndex((h) => names.includes(h));
+  const col = (...names: string[]) => names.map((n) => header.indexOf(n)).find((i) => i >= 0) ?? -1;
   const iUrl = col("url", "link", "href", "address");
   if (iUrl < 0) return null;
   const iTitle = col("title", "name", "description");
-  const iNote = col("note", "notes", "extended", "comment");
-  const iExcerpt = col("excerpt", "summary");
+  const iNote = col("note", "notes", "extended", "comment", "comments");
+  // Instapaper calls it "selection", Diigo "description".
+  const described = col("excerpt", "summary", "selection", "description");
+  const iExcerpt = described === iTitle ? -1 : described;
   const iFolder = col("folder", "collection", "path", "category");
-  const iTags = col("tags", "labels", "keywords");
-  const iCreated = col("created", "added", "date", "time_added", "add_date", "time");
+  const iTags = col("tags", "document tags", "labels", "keywords");
+  const iCreated = col("created", "added", "date", "time_added", "add_date", "time", "timestamp", "saved date", "created_at", "saved_at", "date added");
   const iCover = col("cover", "image");
   const iHighlights = col("highlights");
   const iFav = col("favorite", "important", "starred");
@@ -218,16 +223,10 @@ export function parseCsv(text: string): Node[] | null {
     if (iNote >= 0 && r[iNote]) b.note = r[iNote];
     if (iExcerpt >= 0 && r[iExcerpt]) b.excerpt = r[iExcerpt];
     if (iTags >= 0 && r[iTags]) {
-      const raw = r[iTags].includes(",") ? r[iTags] : r[iTags].replace(/[\s|]+/g, ",");
-      const tags = parseTags(raw);
+      const tags = readTags(r[iTags]);
       if (tags.length) b.tags = tags;
     }
-    if (iCreated >= 0 && r[iCreated]) {
-      const v = r[iCreated].trim();
-      const n = Number(v);
-      const t = Number.isFinite(n) && v !== "" ? (n > 1e11 ? n / 1000 : n) : Date.parse(v) / 1000;
-      if (Number.isFinite(t) && t > 0) b.addDate = Math.floor(t);
-    }
+    if (iCreated >= 0) b.addDate = readDate(r[iCreated]) ?? b.addDate;
     if (iCover >= 0 && r[iCover]) b.cover = r[iCover];
     if (iHighlights >= 0 && r[iHighlights]) {
       const found = r[iHighlights]
@@ -273,6 +272,18 @@ export function serializeMarkdown(forest: Node[]): string {
   return out.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
+/** Only what was highlighted or written down, page by page. */
+export function serializeHighlights(forest: Node[]): string {
+  const out = ["# Highlights", ""];
+  for (const { node } of allBookmarks(forest)) {
+    if (!node.highlights?.length) continue;
+    out.push(`## [${node.title.replace(/([\[\]])/g, "\\$1")}](${node.url.replace(/\)/g, "%29")})`, "");
+    if (node.note) out.push(node.note, "");
+    for (const x of node.highlights) out.push(`> ${x.text.replace(/\n/g, "\n> ")}`, "", ...(x.note ? [x.note, ""] : []));
+  }
+  return out.join("\n");
+}
+
 // ---------------------------------------------------------------------------
 // Plain text
 // ---------------------------------------------------------------------------
@@ -307,6 +318,16 @@ export function importAny(text: string, filename = ""): ImportResult | null {
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     const lib = parseJson(trimmed);
     if (lib) return { forest: lib.forest, trash: lib.trash, format: "JSON" };
+    try {
+      const forest = parseOtherJson(JSON.parse(trimmed));
+      if (forest.length) return { forest, format: "JSON" };
+    } catch {
+      /* not JSON after all */
+    }
+  }
+  if (name.endsWith(".enex") || /<en-export/i.test(trimmed.slice(0, 2000))) {
+    const forest = parseEnex(trimmed);
+    return forest.length ? { forest, format: "Evernote" } : null;
   }
   if (/<dl|<dt|netscape-bookmark/i.test(trimmed.slice(0, 5000)) || name.endsWith(".html") || name.endsWith(".htm")) {
     const forest = parseNetscape(text);
@@ -335,6 +356,10 @@ export function exportAs(format: ExportFormat, lib: Library, page: ShareOptions 
       return serializeCsv(lib.forest);
     case "md":
       return serializeMarkdown(lib.forest);
+    case "highlights":
+      return serializeHighlights(lib.forest);
+    case "txt":
+      return allBookmarks(lib.forest).map((i) => `${i.node.url}\n`).join("");
   }
 }
 

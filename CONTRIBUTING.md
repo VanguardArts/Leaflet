@@ -76,6 +76,8 @@ src/
   model.ts     — data types (Node, Library, TrashEntry) + pure tree helpers
   parser.ts    — Netscape bookmarks-file parse/serialize (Raindrop/Pinboard extensions)
   formats.ts   — JSON / CSV / Markdown / URL-list import & export, format sniffing
+  importers.ts — other apps' JSON and Evernote files (pure, tested)
+  filters.ts   — what the filter menu offers (pure, tested)
   urls.ts      — URL normalization (duplicates), domains, content-type detection
   search.ts    — search query language (parse + match)
   views.ts     — smart views, collection contents, filtering & sorting (pure)

@@ -10,14 +10,20 @@
 //                          is:highlighted, is:archived, is:reminder, is:file
 //   in:"Reading list"      inside a collection whose name contains the text
 //   after:2024-01-01  before:2024-06-30   added date
+//   created:2024-05        added in that year, month or day; also >, < before it
+//   updated:>2024-05-01    last changed, in the same way
+//   title:word             only in the title; also note:, link:, excerpt:,
+//                          highlight:
+//   match:or               any of the words and filters is enough
 //   -word  -#tag  -site:x  negate any term
 //
-// Everything is case-insensitive.
+// Everything is case-insensitive. Raindrop's own operators work too, such as
+// lastUpdate:, file:true, notag:true, reminder:true and cache.status:ready.
 
 import type { ContentKind, Node } from "./model";
 import { detectKind, domainOf } from "./urls";
 
-export type TermField = "text" | "tag" | "site" | "type" | "is" | "in" | "after" | "before";
+export type TermField = "text" | "tag" | "site" | "type" | "is" | "in" | "after" | "before" | "created" | "updated" | "title" | "note" | "link" | "excerpt" | "highlight" | "match";
 
 export interface Term {
   field: TermField;
@@ -25,12 +31,23 @@ export interface Term {
   negate: boolean;
 }
 
-const FIELDS = new Set(["tag", "site", "type", "is", "in", "after", "before"]);
+const FIELDS = new Set(["tag", "site", "type", "is", "in", "after", "before", "created", "updated", "title", "note", "link", "excerpt", "highlight", "match"]);
+
+/** Raindrop's names for things Leaflet calls differently. */
+const SAME: Record<string, string> = {
+  "file:true": "is:file",
+  "notag:true": "is:untagged",
+  "reminder:true": "is:reminder",
+  "important:true": "is:favorite",
+  "cache.status:ready": "is:archived",
+  "❤": "is:favorite",
+  "❤️": "is:favorite",
+};
 
 /** Tokenize respecting double quotes; `key:"a b"` stays one token. */
-function tokenize(q: string): string[] {
+export function tokenize(q: string): string[] {
   const tokens: string[] = [];
-  const re = /(-?(?:[a-z]+:)?"[^"]*"?)|(\S+)/gi;
+  const re = /(-?(?:[a-z]+:|#)?"[^"]*"?)|(\S+)/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(q))) tokens.push(m[0]);
   return tokens;
@@ -44,6 +61,7 @@ export function parseQuery(q: string): Term[] {
       negate = true;
       tok = tok.slice(1);
     }
+    tok = SAME[tok.toLowerCase()] ?? tok.replace(/^lastupdate:/i, "updated:");
     let field: TermField = "text";
     let value = tok;
     const colon = tok.indexOf(":");
@@ -63,12 +81,29 @@ export function parseQuery(q: string): Term[] {
 
 /** Plain-text terms, for highlighting. */
 export function highlightTerms(terms: Term[]): string[] {
-  return terms.filter((t) => t.field === "text" && !t.negate).map((t) => t.value);
+  return terms.filter((t) => (t.field === "text" || t.field === "title") && !t.negate).map((t) => t.value);
 }
 
 function parseDate(value: string): number | null {
   const t = Date.parse(value);
   return Number.isNaN(t) ? null : Math.floor(t / 1000);
+}
+
+/** Start and end, in seconds, of "2024", "2024-05" or "2024-05-17" (UTC). */
+function period(value: string): [number, number] | null {
+  const m = /^(\d{4})(?:-(\d\d?)(?:-(\d\d?))?)?$/.exec(value);
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], m[2] ? +m[2] - 1 : 0, m[3] ? +m[3] : 1];
+  const end = m[3] ? Date.UTC(y, mo, d + 1) : m[2] ? Date.UTC(y, mo + 1, 1) : Date.UTC(y + 1, 0, 1);
+  return [Date.UTC(y, mo, d) / 1000, end / 1000];
+}
+
+function inPeriod(time: number | undefined, value: string): boolean {
+  const p = period(value.replace(/^[<>]/, ""));
+  if (!p || !time) return false;
+  if (value[0] === ">") return time >= p[1];
+  if (value[0] === "<") return time < p[0];
+  return time >= p[0] && time < p[1];
 }
 
 export interface MatchContext {
@@ -84,9 +119,25 @@ export interface MatchContext {
 
 function testTerm(node: Node, term: Term, ctx: MatchContext): boolean {
   const v = term.value;
+  const has = (s: string | undefined) => !!s && s.toLowerCase().includes(v);
   switch (term.field) {
+    case "match":
+      return true;
+    case "title":
+      return has(node.title);
+    case "note":
+      return has(node.note);
+    case "link":
+      return has(node.url);
+    case "excerpt":
+      return has(node.excerpt);
+    case "highlight":
+      return !!node.highlights?.some((x) => has(x.text) || has(x.note));
+    case "created":
+      return inPeriod(node.addDate, v);
+    case "updated":
+      return inPeriod(node.lastModified ?? node.addDate, v);
     case "text": {
-      const has = (s: string | undefined) => !!s && s.toLowerCase().includes(v);
       return (
         has(node.title) ||
         has(node.url) ||
@@ -148,11 +199,23 @@ function testTerm(node: Node, term: Term, ctx: MatchContext): boolean {
   }
 }
 
-/** True when the node satisfies every term (AND semantics). */
+const isMatchAny = (t: Term): boolean => t.field === "match" && t.value === "or" && !t.negate;
+
+/**
+ * True when the node satisfies every term, or any of them with match:or.
+ * What is excluded with "-" stays excluded either way.
+ */
 export function matchNode(node: Node, terms: Term[], ctx: MatchContext): boolean {
+  const any = terms.some(isMatchAny);
+  let wanted = false;
+  let found = false;
   for (const term of terms) {
+    if (term.field === "match") continue;
     const hit = testTerm(node, term, ctx);
-    if (hit === term.negate) return false;
+    if (any && !term.negate) {
+      wanted = true;
+      found ||= hit;
+    } else if (hit === term.negate) return false;
   }
-  return true;
+  return !wanted || found;
 }

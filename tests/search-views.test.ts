@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseQuery, matchNode } from "../src/search";
 import { detectKind, domainOf, normalizeUrl, withScheme } from "../src/urls";
+import { facetsOf, hasToken, toggleToken } from "../src/filters";
 import { computeItems, smartCounts } from "../src/views";
 import { makeBookmark, makeFolder, parseTags, type Library } from "../src/model";
 
@@ -106,5 +107,54 @@ describe("views", () => {
     expect(inWork.map((i) => i.node.title)).toEqual(["Gamma"]);
     const dupes = computeItems(lib, { kind: "all" }, { terms: parseQuery("is:duplicate"), sort: "manual", includeNested: false });
     expect(dupes.map((i) => i.node.title).sort()).toEqual(["Alpha", "Beta"]);
+  });
+});
+
+describe("more operators and filters", () => {
+  const at = (d: string) => Date.parse(d) / 1000;
+  const a = makeBookmark("Rust book", "https://rust.test/guide");
+  a.addDate = at("2024-05-17T10:00:00Z");
+  a.lastModified = at("2024-08-01T10:00:00Z");
+  a.tags = ["two words"];
+  a.note = "chapter four";
+  const b = makeBookmark("Cat video", "https://youtu.be/x");
+  b.addDate = at("2023-01-02T10:00:00Z");
+  b.favorite = true;
+  const m = (n: typeof a, q: string) => matchNode(n, parseQuery(q), { path: [] });
+
+  it("looks in one field only", () => {
+    expect(m(a, "title:rust") && m(a, "link:guide") && m(a, 'note:"chapter four"')).toBe(true);
+    expect(m(a, "title:guide") || m(a, "note:rust") || m(a, "-title:rust")).toBe(false);
+  });
+
+  it("understands days, months, years and comparisons", () => {
+    for (const q of ["created:2024", "created:2024-05", "created:2024-05-17", "created:>2024-05-16", "created:<2024-05-18", "updated:2024-08", "lastUpdate:>2024-07"]) expect(m(a, q), q).toBe(true);
+    for (const q of ["created:2023", "created:2024-06", "created:>2024-05-17", "created:<2024-05-17", "created:>2024", "created:soon"]) expect(m(a, q), q).toBe(false);
+  });
+
+  it("matches any term with match:or, and still excludes", () => {
+    expect(m(a, "cat rust")).toBe(false);
+    expect(m(a, "cat rust match:OR") && m(b, "cat rust match:OR")).toBe(true);
+    expect(m(a, "cat rust match:or -type:link")).toBe(m(a, "-type:link"));
+    expect(m(b, "zebra match:or") || m(b, "cat match:or -is:favorite")).toBe(false);
+    expect(m(a, "match:or")).toBe(true);
+  });
+
+  it("accepts Raindrop's operators", () => {
+    expect(m(b, "❤") && m(b, "notag:true") && m(a, '#"two words"')).toBe(true);
+    expect(m(a, "❤") || m(a, "notag:true") || m(a, "file:true") || m(a, "cache.status:ready")).toBe(false);
+  });
+
+  it("offers what a view contains, and toggles it in the search", () => {
+    const lib: Library = { forest: [a, b], trash: [] };
+    const items = computeItems(lib, { kind: "all" }, { terms: [], sort: "manual", includeNested: false });
+    const f = facetsOf(items, 'tag:"two words"', new Set());
+    expect(f.types.map((x) => [x.token, x.count])).toEqual([["type:video", 1]]);
+    expect(f.tags).toEqual([{ token: '#"two words"', label: "#two words", count: 1, active: true }]);
+    expect(f.attributes.map((x) => x.token)).toEqual(["is:favorite", "is:noted", "is:untagged", "is:unvisited"]);
+    expect(f.dates.map((x) => x.token)).toEqual(["created:2024-05", "created:2023-01", "created:2024", "created:2023"]);
+    expect(toggleToken("rust", "type:video")).toBe("rust type:video");
+    expect(toggleToken('rust tag:"two words"', '#"two words"')).toBe("rust");
+    expect(hasToken("rust -is:favorite", "is:favorite")).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 // Leaflet — dialogs: add bookmark, move, export, settings, command palette,
 // keyboard shortcuts and search help.
 
-import { extensionSettings, syncSettings, tokenSettings } from "./connect-ui";
+import { backupFolderSettings, extensionSettings, syncSettings, tokenSettings } from "./connect-ui";
 import { pruneStorage } from "./pages";
 import { suggestFor } from "./suggest";
 import { updateSettings } from "./updates-ui";
@@ -178,10 +178,21 @@ export function addBookmarkDialog(folderId: string | null, onAdded: (n: Node) =>
 // ---------------------------------------------------------------------------
 
 export function moveDialog(count: number, onPick: (folderId: string | null) => void): void {
-  const m = openModal(`Move ${count} item${count === 1 ? "" : "s"}`);
+  pickCollection(`Move ${count} item${count === 1 ? "" : "s"}`, [{ id: "", label: "Unsorted", depth: 0 }, ...folderOptions()], onPick);
+}
+
+export function mergeDialog(node: Node, onPick: (folderId: string) => void): void {
+  const inside = new Set([node.id]);
+  walk(node.children, (n) => void inside.add(n.id));
+  const options = folderOptions().filter((o) => !inside.has(o.id));
+  if (!options.length) return toast("There is no other collection to merge it into.");
+  pickCollection(`Merge “${node.title}” into…`, options, (id) => id && onPick(id));
+}
+
+function pickCollection(title: string, options: { id: string; label: string; depth: number }[], onPick: (folderId: string | null) => void): void {
+  const m = openModal(title);
   const filter = h("input", { type: "text", placeholder: "Find a collection…", spellcheck: false });
   const list = h("div.pick-list", { role: "listbox" });
-  const options = [{ id: "", label: "Unsorted", depth: 0 }, ...folderOptions()];
   let active = 0;
   let shown = options;
   const render = () => {
@@ -231,14 +242,14 @@ export function moveDialog(count: number, onPick: (folderId: string | null) => v
 // Export
 // ---------------------------------------------------------------------------
 
-export function exportDialog(folderId: string | null = null, folderTitle?: string): void {
-  const m = openModal(folderTitle ? `Export “${folderTitle}”` : "Export library");
+export function exportDialog(folderId: string | null = null, folderTitle?: string, ids?: string[]): void {
+  const m = openModal(ids ? `Export ${ids.length} bookmark${ids.length === 1 ? "" : "s"}` : folderTitle ? `Export “${folderTitle}”` : "Export library");
   let format: ExportFormat = "html";
   const notes = h("input", { type: "checkbox" });
   const notesRow = h("label.check", { hidden: true }, notes, h("span", { textContent: "Include my notes and highlights" }));
   const list = h("div.radio-list");
   for (const f of EXPORT_FORMATS) {
-    if (folderId && f.id === "json") continue;
+    if ((folderId || ids) && f.id === "json") continue;
     const input = h("input", { type: "radio", name: "fmt", value: f.id, checked: f.id === format });
     input.addEventListener("change", () => {
       format = f.id;
@@ -254,7 +265,7 @@ export function exportDialog(folderId: string | null = null, folderTitle?: strin
       textContent: "Export",
       onclick: async () => {
         m.close();
-        await exportLibrary(format, folderId, notes.checked);
+        await exportLibrary(format, folderId, notes.checked, ids);
       },
     }),
   );
@@ -356,6 +367,7 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
       h("h3.settings-h", { textContent: "Backups" }),
       h("p.muted", { textContent: `Leaflet keeps a daily snapshot of your library (last 14 days)${dir && !isAndroid() ? ` in ${dir}` : ""}.` }),
       backups.length ? h("div.row-inline", {}, sel, restore) : h("p.muted", { textContent: "No backups yet." }),
+      ...backupFolderSettings(),
       h("div.row-inline", {}, h("button.btn.secondary", { type: "button", textContent: "Clean up storage", title: "Delete saved pages and files that belong to bookmarks you deleted for good", onclick: () => void pruneStorage() })),
     );
   }
@@ -509,6 +521,8 @@ export const SEARCH_HELP: [string, string][] = [
   ["type:video", "article · video · image · document · audio · link"],
   ["is:favorite", "also broken · untagged · duplicate · noted · unvisited · highlighted · archived · reminder · file"],
   ["in:Reading", "Inside a collection"],
-  ["after:2024-01-01  before:2024-12-31", "Date added"],
+  ["title:word", "One field only; also note: · link: · excerpt: · highlight:"],
+  ["created:2024-05", "Year, month or day added; >2024 after, <2024 before; updated: when changed"],
+  ["match:or", "Any of the words and filters is enough"],
   ["-word  -#tag  -site:x", "Exclude"],
 ];
