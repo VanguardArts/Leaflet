@@ -10,9 +10,20 @@ Leaflet for Android works on its own or together with Leaflet on your computers.
    have.
 2. Open it. Android asks you to allow installs from the app you downloaded it with.
 
-To update, use **⋮ → Settings → Updates**, or install the new version over the old
-one. Your library stays. The first time, Android asks you to allow installs from
-Leaflet.
+### Updating
+
+Leaflet downloads and installs new versions itself. Your library stays. Choose how
+in **⋮ → Settings → Updates**:
+
+- **Manual** (default): press **Check for updates**, then **Download and install**.
+- **Automatic**: Leaflet looks for a new version while it is open, downloads it over
+  Wi-Fi, and installs it when the phone has not been used for a while. On mobile
+  data, and before Android 12, it shows a button instead.
+
+Android asks once to allow installs from Leaflet, and may ask you to confirm an
+update. Leaflet closes while it is replaced. If it may show
+notifications, one tells you when it is done. Version 0.8.0 can't do this yet:
+install a newer version over it by hand once.
 
 It is not on Google Play. For other processors, you can
 [build it yourself](../CONTRIBUTING.md#android).
@@ -62,7 +73,6 @@ Leaflet is closed, and after the phone restarts.
 - No browser extension, script access or linked `bookmarks.html` file.
 - Pages behind a login can't be copied on the phone. Save them with the browser
   extension on a computer, and the copy arrives through sync.
-- Updates never install by themselves: Android asks you each time.
 
 ## Your data
 

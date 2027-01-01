@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createUpdater, FIRST_CHECK_MS, IDLE_BEFORE_INSTALL_MS, IDLE_POLL_MS, progressFraction, RECHECK_MS, type UpdateHandle, type UpdateMode } from "../src/updater";
 
-function setup(mode: UpdateMode, opts: { found?: boolean; password?: boolean; failDownload?: boolean } = {}) {
+function setup(mode: UpdateMode, opts: { found?: boolean; password?: boolean; failDownload?: boolean; metered?: boolean } = {}) {
   const env = { mode, idle: 0, calls: [] as string[], messages: [] as string[], saveFails: false };
   const handle: UpdateHandle = {
     version: "9.9.9",
@@ -26,6 +26,7 @@ function setup(mode: UpdateMode, opts: { found?: boolean; password?: boolean; fa
       env.calls.push("save");
     },
     needsPassword: async () => !!opts.password,
+    downloadsAlone: async () => !opts.metered,
     idleFor: () => env.idle,
     onChange: () => {},
     message: (t) => void env.messages.push(t),
@@ -87,6 +88,17 @@ describe("update modes", () => {
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS + IDLE_POLL_MS * 4);
     expect(env.calls).toEqual(["download"]);
     expect(updater.state.phase).toBe("ready");
+    updater.stop();
+  });
+
+  it("auto only offers the update on mobile data, and downloads it when asked", async () => {
+    const { env, updater } = setup("auto", { metered: true });
+    updater.start();
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS);
+    expect(updater.state.phase).toBe("available");
+    expect(env.calls).toEqual([]);
+    await updater.downloadAndInstall();
+    expect(env.calls).toEqual(["download", "save", "install", "relaunch"]);
     updater.stop();
   });
 

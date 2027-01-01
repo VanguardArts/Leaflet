@@ -6,6 +6,18 @@ All notable changes to Leaflet are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.9.2] - 2027-01-02
+
+For Firefox, this release again comes with the extension of 0.8.0, which works with
+it. The newer one is still being reviewed by Mozilla.
+
+### Changed
+- **Android: updates install by themselves.** With **Automatic** in Settings →
+  Updates, Leaflet downloads a new version over Wi-Fi and installs it while the
+  phone is unused. With **Manual**, one tap on **Download and install** is enough.
+  Since Android 12 there is no question each time. The update window no longer
+  links to GitHub on phones.
+
 ## [0.9.1] - 2027-01-01
 
 0.9.0 was not published, because its Windows installer could not be built. For

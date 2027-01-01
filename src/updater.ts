@@ -52,8 +52,8 @@ export interface UpdaterDeps {
   beforeInstall: () => Promise<void>;
   /** True when installing would show a password prompt (.deb/.rpm). */
   needsPassword: () => Promise<boolean>;
-  /** False where a background check should only tell the user (phones). */
-  downloadsAlone?: () => boolean;
+  /** False when a background check should only tell the user (mobile data). */
+  downloadsAlone?: () => Promise<boolean>;
   /** Milliseconds since the last input, or 0 while the app is busy. */
   idleFor: () => number;
   onChange: () => void;
@@ -144,7 +144,7 @@ export function createUpdater(deps: UpdaterDeps) {
       else console.warn("background update check failed:", e);
     }
     // The mode may have changed while the check was running.
-    if (!byUser && deps.mode() === "auto" && handle && handle.version !== failedVersion && (deps.downloadsAlone?.() ?? true)) await download();
+    if (!byUser && deps.mode() === "auto" && handle && handle.version !== failedVersion && (await (deps.downloadsAlone?.() ?? true))) await download();
   }
 
   async function installIfIdle(): Promise<void> {

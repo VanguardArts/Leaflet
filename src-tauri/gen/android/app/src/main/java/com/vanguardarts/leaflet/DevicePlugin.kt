@@ -1,26 +1,19 @@
 package com.vanguardarts.leaflet
 
 import android.app.Activity
-import android.app.PendingIntent
 import android.content.ActivityNotFoundException
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageInstaller
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
-import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -56,6 +49,12 @@ class DocumentArgs {
 @InvokeArg
 class PathArgs {
   lateinit var path: String
+}
+
+@InvokeArg
+class UpdateArgs {
+  var path: String = ""
+  var done: String? = null
 }
 
 @InvokeArg
@@ -307,63 +306,59 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
   // ---- Updates ----
 
+  @Command
+  fun updateOptions(invoke: Invoke) {
+    invoke.resolve(JSObject().apply {
+      put("silent", Updates.silent(activity))
+      put("mustAsk", Updates.mustAsk(activity))
+      put("metered", Updates.metered(activity))
+    })
+  }
+
+  /** Open the page where the user allows installs from Leaflet. */
+  @Command
+  fun allowUpdates(invoke: Invoke) {
+    if (!Updates.mustAsk(activity)) return updateOptions(invoke)
+    val page = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))
+    startActivityForResult(invoke, page, "updatesAllowed")
+  }
+
+  @ActivityCallback
+  fun updatesAllowed(invoke: Invoke, result: ActivityResult) = updateOptions(invoke)
+
   /** Resolves only if Android reports success before it closes the app. */
   @Command
   fun installUpdate(invoke: Invoke) {
-    val file = File(invoke.parseArgs(PathArgs::class.java).path)
+    val args = invoke.parseArgs(UpdateArgs::class.java)
+    Updates.cancel(activity)
     worker.execute {
+      val done = { problem: String? ->
+        if (problem == null) {
+          invoke.resolve()
+        } else {
+          Updates.announce(activity, null)
+          invoke.reject(problem)
+        }
+      }
       try {
-        install(file, invoke)
+        Updates.announce(activity, args.done)
+        val ask = { question: Intent? ->
+          question?.let { activity.startActivity(it) }
+          question != null
+        }
+        Updates.install(activity, File(args.path), ask, done)
       } catch (e: Exception) {
-        invoke.reject(e.message ?: e.toString())
+        done(e.message ?: e.toString())
       }
     }
   }
 
-  private fun install(file: File, invoke: Invoke) {
-    val installer = activity.packageManager.packageInstaller
-    // Left over from an update that was interrupted.
-    installer.mySessions.forEach { installer.abandonSession(it.sessionId) }
-    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-    params.setAppPackageName(activity.packageName)
-    params.setSize(file.length())
-    val id = installer.createSession(params)
-    val action = "${activity.packageName}.UPDATE_$id"
-    val receiver = object : BroadcastReceiver() {
-      override fun onReceive(context: Context, intent: Intent) {
-        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-          IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let { activity.startActivity(it) }
-          return
-        }
-        activity.unregisterReceiver(this)
-        when (status) {
-          PackageInstaller.STATUS_SUCCESS -> invoke.resolve()
-          PackageInstaller.STATUS_FAILURE_ABORTED -> invoke.reject("it was canceled.")
-          PackageInstaller.STATUS_FAILURE_STORAGE -> invoke.reject("the phone has too little free space.")
-          PackageInstaller.STATUS_FAILURE_CONFLICT -> invoke.reject("it was signed by someone else than this app.")
-          else -> invoke.reject(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android refused it.")
-        }
-      }
-    }
-    var handedOver = false
-    try {
-      installer.openSession(id).use { session ->
-        session.openWrite("leaflet.apk", 0, file.length()).use { out ->
-          file.inputStream().use { it.copyTo(out) }
-          session.fsync(out)
-        }
-        ContextCompat.registerReceiver(activity, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
-        // Android adds the result to this intent, so it must be changeable.
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        val result = PendingIntent.getBroadcast(activity, id, Intent(action).setPackage(activity.packageName), flags)
-        session.commit(result.intentSender)
-        handedOver = true
-      }
-    } finally {
-      if (!handedOver) installer.abandonSession(id)
-    }
+  /** Install later, while the phone is unused; without a path, don't. */
+  @Command
+  fun scheduleUpdate(invoke: Invoke) {
+    val path = invoke.parseArgs(UpdateArgs::class.java).path
+    if (path.isEmpty()) Updates.cancel(activity) else Updates.schedule(activity, File(path))
+    invoke.resolve()
   }
 
   @Command

@@ -32,7 +32,7 @@ the browser. The data goes to Leaflet on your computer and nowhere else.
 
 New versions install by themselves, unless you turned off add-on updates.
 
-Leaflet 0.9.1 comes with version 0.8.0 of the extension for Firefox. The side panel,
+Leaflet 0.9.2 comes with version 0.8.0 of the extension for Firefox. The side panel,
 saving with one click and video transcripts follow when Mozilla has reviewed the
 next version. Chrome and the others have them now.
 

@@ -107,6 +107,9 @@ and your library is saved first. The `.deb` and `.rpm` versions need your
 password to install, so Automatic downloads the update and then waits for you to
 press **Update**.
 
+On Android, Automatic downloads over Wi-Fi and installs while the phone is unused
+(Android 12 and later). See [Leaflet on Android](docs/android.md#updating).
+
 Using 0.4.0 or earlier? Those versions have no updater, so install 0.5.0 by hand
 once. Your bookmarks are kept.
 

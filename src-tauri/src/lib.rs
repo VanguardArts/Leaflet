@@ -93,6 +93,12 @@ pub fn run() {
             device::download_update,
             #[cfg(target_os = "android")]
             device::install_update,
+            #[cfg(target_os = "android")]
+            device::update_options,
+            #[cfg(target_os = "android")]
+            device::allow_updates,
+            #[cfg(target_os = "android")]
+            device::schedule_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Leaflet");
