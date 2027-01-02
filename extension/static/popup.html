@@ -24,14 +24,23 @@
   <label><span>Tags, separated by commas</span><input id="tags" type="text" spellcheck="false"></label>
   <div id="tag-hints"></div>
   <label><span>Note</span><textarea id="note" rows="2"></textarea></label>
-  <label class="check"><input id="favorite" type="checkbox">Favorite</label>
+  <label><span>Remind me</span><input id="remind" type="datetime-local"></label>
+  <label class="check"><input id="favorite" type="checkbox"><span>Favorite</span></label>
   <p id="transcript" class="muted"></p>
   <div id="highlights"></div>
   <div class="row"><button id="save" class="btn primary" type="submit">Save</button><button id="highlight" class="btn" type="button" hidden>Highlight selection</button><span class="spacer"></span><button id="remove" class="link danger" type="button" hidden>Remove</button></div>
 </form>
 <p id="message" role="status"></p>
-<footer id="more" hidden><button id="all-tabs" class="link" type="button">Save all tabs in this window</button><button id="open-panel" class="link" type="button">Side panel</button></footer>
+<footer id="more" hidden><button id="all-tabs" class="link" type="button">Save open tabs</button><button id="open-panel" class="link" type="button">Side panel</button></footer>
 </div>
+<form id="tabs" hidden autocomplete="off">
+  <label class="check"><input id="tabs-all" type="checkbox"><strong>All tabs in this window</strong></label>
+  <div id="tab-list"></div>
+  <label><span>Collection</span><input id="tabs-name" type="text" required></label>
+  <label><span>Tags, separated by commas</span><input id="tabs-tags" type="text" spellcheck="false"></label>
+  <div class="row"><button id="tabs-today" class="chip" type="button">Add today's date as a tag</button></div>
+  <div class="row"><button id="tabs-save" class="btn primary" type="submit"></button><button id="tabs-back" class="btn" type="button">Cancel</button></div>
+</form>
 <script src="popup.js"></script>
 </body>
 </html>

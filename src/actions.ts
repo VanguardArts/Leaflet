@@ -10,7 +10,7 @@ import { allBookmarks, findById, makeBookmark, nowSeconds } from "./model";
 import { canView, openDocument } from "./doc-viewer";
 import { checkLinks, fetchMeta, isAndroid, isTauri, native } from "./backend";
 import { keepCopy } from "./pages";
-import { exportAs, EXPORT_FORMATS, importAny, type ExportFormat } from "./formats";
+import { exportAs, EXPORT_FORMATS, filesIn, importAny, type ExportFormat } from "./formats";
 import { serializeNetscape } from "./parser";
 import {
   addBookmarks,
@@ -26,8 +26,10 @@ import {
   trashNodes,
   undo,
 } from "./store";
-import { confirmDialog, h, openModal, toast } from "./ui";
+import { confirmDialog, h, openModal, showToast, toast } from "./ui";
 import { isWebUrl, withScheme } from "./urls";
+import type { ShareOptions } from "./share-page";
+import { isDead, looksOffline } from "./link-check";
 import { locale, tr, trn } from "./i18n";
 
 // ---------------------------------------------------------------------------
@@ -71,7 +73,11 @@ export async function openStoredFile(name: string): Promise<void> {
 export async function addFiles(folderId: string | null): Promise<void> {
   if (!isTauri()) return toast(tr("Adding files needs the Leaflet app."));
   const picked = await openDialog({ multiple: true, title: tr("Add files to Leaflet") });
-  const paths = Array.isArray(picked) ? picked : picked ? [picked] : [];
+  await storeFiles(Array.isArray(picked) ? picked : picked ? [picked] : [], folderId);
+}
+
+/** Copy files into the library and add a bookmark for each. */
+export async function storeFiles(paths: string[], folderId: string | null): Promise<void> {
   const nodes: Node[] = [];
   for (const path of paths) {
     try {
@@ -90,7 +96,7 @@ export async function addFiles(folderId: string | null): Promise<void> {
 export async function copyText(text: string, what = tr("Link")): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast(`${what} copied`);
+    toast(tr("Copied: {0}", what));
   } catch {
     toast(tr("Clipboard unavailable"));
   }
@@ -189,7 +195,7 @@ export async function enrich(id: string, force = false): Promise<boolean> {
   try {
     const meta = await fetchMeta(node.url);
     const patch: Partial<Node> = { checkedAt: nowSeconds() };
-    if (meta.status !== undefined) patch.broken = meta.status >= 400 && ![401, 403, 405, 429].includes(meta.status);
+    if (meta.status !== undefined) patch.broken = isDead({ status: meta.status, ok: meta.status < 400 || [401, 403, 405, 429].includes(meta.status) }, state.settings.linkRules);
     if (meta.title && (force || looksUntitled(node))) patch.title = meta.title;
     if (meta.description && (force || !node.excerpt)) patch.excerpt = meta.description;
     if (meta.cover && (force || !node.cover)) patch.cover = meta.cover;
@@ -259,13 +265,17 @@ export async function checkLinksFor(ids: string[]): Promise<void> {
     const batch = nodes.slice(i, i + BATCH);
     try {
       const statuses = await checkLinks(batch.map((n) => n.url));
-      statuses.forEach((s, j) => results.set(batch[j].id, !s.ok));
+      if (batch.length > 2 && looksOffline(statuses)) {
+        toast(tr("There seems to be no connection, so the links were not checked."));
+        break;
+      }
+      statuses.forEach((s, j) => results.set(batch[j].id, isDead(s, state.settings.linkRules)));
     } catch (e) {
       toast(tr("Link check failed: {0}", e));
       break;
     }
     const broken = [...results.values()].filter(Boolean).length;
-    p.update(Math.min(i + BATCH, nodes.length), nodes.length, `${Math.min(i + BATCH, nodes.length)} of ${nodes.length} checked · ${broken} broken`);
+    p.update(Math.min(i + BATCH, nodes.length), nodes.length, tr("{0} of {1} checked · {2} broken", ...[Math.min(i + BATCH, nodes.length), nodes.length, broken].map((n) => n.toLocaleString(locale()))));
   }
   p.close();
   if (!results.size) return;
@@ -404,13 +414,34 @@ export function downloadText(text: string, filename: string, mime: string): void
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const plainName = (title: string): string => title.replace(/[^\p{L}\p{N}\- ]+/gu, "").trim();
+
+/** Put the stored files of a collection, or of the whole library, in one ZIP file. */
+export async function exportFiles(folderId: string | null, ids?: string[]): Promise<void> {
+  const folder = folderId ? findById(state.lib.forest, folderId)?.node : null;
+  const nodes = ids?.map(getNode).filter((n): n is Node => !!n) ?? (folder ? folder.children : state.lib.forest);
+  const files = filesIn(nodes);
+  if (!files.length) return toast(tr("There are no files to export."));
+  const path = await saveDialog({ defaultPath: `${(folder && plainName(folder.title)) || "leaflet-files"}.zip`, filters: [{ name: "ZIP", extensions: ["zip"] }] });
+  if (!path) return;
+  const done = showToast(tr("Exporting files…"), undefined, 600_000);
+  try {
+    const count = await native<number>("export_files", { files, path });
+    toast(count < files.length ? tr("{0} of {1} files exported. The others are not on this device.", count, files.length) : trn(count, "{0} file exported", "{0} files exported"));
+  } catch (e) {
+    toast(tr("Couldn't export the files: {0}", e));
+  } finally {
+    done();
+  }
+}
+
 /** Export the whole library, one collection, or the given bookmarks. */
-export async function exportLibrary(format: ExportFormat, folderId: string | null = null, notes = false, ids?: string[]): Promise<void> {
+export async function exportLibrary(format: ExportFormat, folderId: string | null = null, page: Omit<ShareOptions, "title"> = {}, ids?: string[]): Promise<void> {
   const fmt = EXPORT_FORMATS.find((f) => f.id === format)!;
   const folder = folderId ? findById(state.lib.forest, folderId)?.node : null;
   const chosen = ids?.map(getNode).filter((n): n is Node => !!n);
   const lib = chosen ? { forest: chosen, trash: [] } : folder ? { forest: folder.children, trash: [] } : state.lib;
-  const text = exportAs(format, lib, { title: folder?.title ?? tr("Bookmarks"), notes });
+  const text = exportAs(format, lib, { title: folder?.title ?? tr("Bookmarks"), ...page });
   const stem = folder ? folder.title.replace(/[^\w\- ]+/g, "").trim() || "collection" : "leaflet-bookmarks";
   const filename = `${stem}.${fmt.ext}`;
   if (isTauri()) {

@@ -1,14 +1,17 @@
 import { $, ask, browserName, firefox, SITES } from "./common";
+import { t, translatePage } from "./i18n";
+
+translatePage();
 
 async function refresh(): Promise<void> {
   const s = await ask<{ state: string; onPages: boolean; instant: boolean; waiting: number }>("status");
   $("state").textContent = {
-    connected: "Connected to Leaflet",
-    offline: "Connected, but Leaflet is closed or its browser connection is off",
-    unpaired: "Not connected yet",
+    connected: t("Connected to Leaflet"),
+    offline: t("Connected, but Leaflet is closed or its browser connection is off"),
+    unpaired: t("Not connected yet"),
   }[s.state]!;
   $("state").className = `state ${s.state}`;
-  $("waiting").textContent = s.waiting && s.state !== "connected" ? `${s.waiting} saved here, waiting for Leaflet.` : "";
+  $("waiting").textContent = s.waiting && s.state !== "connected" ? t("Saved here, waiting for Leaflet: {0}", s.waiting) : "";
   $("pair-box").hidden = s.state !== "unpaired";
   $("features").hidden = s.state === "unpaired";
   $<HTMLInputElement>("instant").checked = s.instant;
@@ -31,7 +34,7 @@ $("pair").onclick = async () => {
     await ask("pair", { name: browserName(), code });
   } catch (e) {
     const text = (e as Error).message;
-    show("pair-message", /not running/.test(text) ? "Leaflet isn't answering. Open it, and check that Settings → Browser extension is on." : text, true);
+    show("pair-message", text === t("Leaflet is not running") ? t("Leaflet isn't answering. Open it, and check that Settings → Browser extension is on.") : text, true);
   }
   button.disabled = false;
   $("code-box").hidden = true;
@@ -52,10 +55,10 @@ $("import").onclick = async () => {
   // Firefox also asks about the data itself; Chromium does not know that field.
   const wanted = { permissions: ["bookmarks"], ...(firefox ? { data_collection: ["bookmarksInfo"] } : {}) };
   if (!(await chrome.permissions.request(wanted as chrome.permissions.Permissions))) return;
-  show("import-message", "Importing…");
+  show("import-message", t("Importing…"));
   try {
     const { imported } = await ask("importBookmarks", { name: browserName().split(" ")[0] });
-    show("import-message", `Imported ${imported.toLocaleString()} bookmarks into a new collection.`);
+    show("import-message", t("Bookmarks imported into a new collection: {0}", imported.toLocaleString()));
   } catch (e) {
     show("import-message", (e as Error).message, true);
   }

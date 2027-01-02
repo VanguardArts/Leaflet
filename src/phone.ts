@@ -33,6 +33,7 @@ export interface PhoneHooks {
   /** Undo the last step into the app: details, selection, search, view. */
   back: () => boolean;
   add: (url: string, title: string) => void;
+  files: (paths: string[]) => void;
   noLink: () => void;
 }
 
@@ -42,7 +43,8 @@ export function initPhone(hooks: PhoneHooks): void {
     if (!closeFront() && !hooks.back()) void native("leave");
   });
   const receive = async () => {
-    const { text, title } = await native<{ text?: string | null; title?: string | null }>("take_shared");
+    const { text, title, files } = await native<{ text?: string | null; title?: string | null; files?: string[] }>("take_shared");
+    if (files?.length) return hooks.files(files);
     if (!text) return;
     const url = findUrl(text);
     if (url) hooks.add(url, title?.trim() || text.replace(url, "").trim());

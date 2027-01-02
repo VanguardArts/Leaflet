@@ -70,3 +70,5 @@ export const ICON_HIGHLIGHT = `<svg viewBox="0 0 24 24" aria-hidden="true" fill=
 export const ICON_BELL = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7z"/><path d="M10 20.500a2.200 2.200 0 0 0 4 0"/></svg>`;
 
 export const ICON_READER = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6c-2-1.500-5-2-9-2v14c4 0 7 .5 9 2 2-1.500 5-2 9-2V4c-4 0-7 .5-9 2z"/><path d="M12 6v14"/></svg>`;
+export const ICON_TEXT = S(`<path d="M3 19 8 6l5 13M4.7 15h6.6"/><path d="M15 19l3.2-8 3.3 8M16 16.5h4.5"/>`);
+export const ICON_VIEW = S(`<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>`);

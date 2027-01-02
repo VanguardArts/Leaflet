@@ -4,7 +4,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { enrich } from "./actions";
 import { isAndroid, isTauri, native } from "./backend";
-import { makeBookmark, makeFolder, parseTags, tagCounts, HIGHLIGHT_COLORS, countNodes, type Highlight, type Node, findById } from "./model";
+import { containsNode, makeBookmark, makeFolder, normalizeTag, parseTags, tagCounts, tagTotals, HIGHLIGHT_COLORS, countNodes, type Highlight, type Node, findById } from "./model";
 import { answerMcp } from "./mcp";
 import { contentHits, keepCopy } from "./pages";
 import { TRANSCRIPT_ID } from "./page-copy";
@@ -14,13 +14,19 @@ import {
   addBookmarks,
   addFolder,
   addHighlight,
+  addTagsTo,
+  deleteTag,
   findDuplicatesOf,
   getNode,
   importForest,
   isInTrash,
+  mergeFolder,
   moveInto,
   notify,
   removeHighlight,
+  removeTagFrom,
+  renameTag,
+  setFavorite,
   state,
   trashNodes,
   updateHighlight,
@@ -77,6 +83,34 @@ function folder(id: unknown): string | null {
   return n?.type === "folder" && !isInTrash(n.id) ? n.id : null;
 }
 
+function collection(id: unknown): Node {
+  const at = folder(id);
+  if (!at) throw new Error("There is no collection with that id");
+  return getNode(at)!;
+}
+
+function usedTag(v: unknown): string {
+  const tag = normalizeTag(str(v, 100));
+  if (!tag || !tagTotals(state.lib.forest).has(tag)) throw new Error("There is no such tag");
+  return tag;
+}
+
+function highlightOf(p: Params): { id: string; highlightId: string } {
+  const n = existing(p.id);
+  const highlightId = str(p.highlightId);
+  if (!n.highlights?.some((x) => x.id === highlightId)) throw new Error("There is no highlight with that id");
+  return { id: n.id, highlightId };
+}
+
+/** Seconds since 1970, or a date as text, which is in the user's own time zone. Nothing removes it. */
+function when(v: unknown): number | undefined {
+  const s = str(v, 40);
+  if (!s) return Number(v) > 0 ? Math.floor(Number(v)) : undefined;
+  const ms = Date.parse(/^\d{4}-\d\d-\d\d$/.test(s) ? `${s}T09:00` : s);
+  if (Number.isNaN(ms)) throw new Error("The reminder must be a date such as 2026-01-31T09:00");
+  return Math.floor(ms / 1000);
+}
+
 /** A copy is worth replacing when the new one has the transcript of a video. */
 const worthCopying = (n: Node, p: Params): boolean => !n.file && (!n.archivedAt || !!htmlOf(p)?.includes(`id="${TRANSCRIPT_ID}"`));
 
@@ -94,7 +128,7 @@ function create(p: Params, tags: string[]): Node {
     excerpt: optional(p.excerpt),
     cover: webImage(p.cover),
     icon: webImage(p.icon),
-    remindAt: Number(p.remindAt) > 0 ? Math.floor(Number(p.remindAt)) : undefined,
+    remindAt: when(p.remindAt),
   });
   if (state.settings.autoFetch && (!node.excerpt || !node.cover)) void enrich(node.id);
   void keepCopy(node.id, htmlOf(p));
@@ -168,7 +202,7 @@ const methods: Record<string, (p: Params) => unknown> = {
       ...(typeof p.note === "string" ? { note: str(p.note, 20_000) } : {}),
       ...(Array.isArray(p.tags) ? { tags: tagList(p.tags) } : {}),
       ...(typeof p.favorite === "boolean" ? { favorite: p.favorite } : {}),
-      ...(p.remindAt !== undefined ? { remindAt: Number(p.remindAt) > 0 ? Math.floor(Number(p.remindAt)) : undefined } : {}),
+      ...(p.remindAt !== undefined ? { remindAt: when(p.remindAt) } : {}),
     });
     const at = findById(state.lib.forest, n.id)?.parentNode?.id ?? null;
     if (p.folderId !== undefined && folder(p.folderId) !== at) moveInto([n.id], folder(p.folderId));
@@ -179,11 +213,14 @@ const methods: Record<string, (p: Params) => unknown> = {
   saveMany: (p) => {
     const seen = new Set(allBookmarks(state.lib.forest).map((i) => normalizeUrl(i.node.url)));
     const nodes: Node[] = [];
+    const tags = tagList(p.tags);
     for (const x of (Array.isArray(p.items) ? p.items : []).slice(0, 1000)) {
       const url = str(x?.url, 8000);
       if (!/^https?:/i.test(url) || seen.has(normalizeUrl(url))) continue;
       seen.add(normalizeUrl(url));
-      nodes.push(makeBookmark(str(x.title, 500) || url, url));
+      const b = makeBookmark(str(x.title, 500) || url, url);
+      if (tags.length) b.tags = [...tags];
+      nodes.push(b);
     }
     if (!nodes.length) return { saved: 0 };
     const title = str(p.collection, 200) || "Open tabs";
@@ -199,17 +236,61 @@ const methods: Record<string, (p: Params) => unknown> = {
     return { bookmark: summary(existing(n.id)), highlight: hl };
   },
   updateHighlight: (p) => {
-    updateHighlight(existing(p.id).id, str(p.highlightId), {
+    const { id, highlightId } = highlightOf(p);
+    updateHighlight(id, highlightId, {
       ...(p.color ? { color: color(p.color) } : {}),
       ...(typeof p.note === "string" ? { note: str(p.note, 5000) } : {}),
     });
     return { bookmark: summary(existing(p.id)) };
   },
   removeHighlight: (p) => {
-    removeHighlight(existing(p.id).id, str(p.highlightId));
+    const { id, highlightId } = highlightOf(p);
+    removeHighlight(id, highlightId);
     return { bookmark: summary(existing(p.id)) };
   },
   remove: (p) => ({ removed: trashNodes([existing(p.id).id]) }),
+  updateMany: (p) => {
+    const ids = [...new Set((Array.isArray(p.ids) ? p.ids : []).slice(0, 500).map((id) => existing(id).id))];
+    if (!ids.length) throw new Error("Give the ids of the bookmarks");
+    const at = p.folderId ? collection(p.folderId).id : null;
+    const add = tagList(p.addTags);
+    if (add.length) addTagsTo(ids, add);
+    for (const t of tagList(p.removeTags)) removeTagFrom(ids, t);
+    if (typeof p.favorite === "boolean") setFavorite(ids, p.favorite);
+    const away = ids.filter((id) => (findById(state.lib.forest, id)?.parentNode?.id ?? null) !== at);
+    if (p.folderId !== undefined && away.length) moveInto(away, at);
+    return { bookmarks: ids.length };
+  },
+  updateCollection: (p) => {
+    const f = collection(p.id);
+    const parent = p.parentId ? collection(p.parentId).id : null;
+    if (parent && containsNode(f, parent)) throw new Error("A collection can't be put inside itself");
+    updateNode(f.id, { ...(str(p.title) ? { title: str(p.title, 200) } : {}), ...(typeof p.note === "string" ? { note: str(p.note, 20_000) } : {}) });
+    if (p.parentId !== undefined && parent !== (findById(state.lib.forest, f.id)?.parentNode?.id ?? null)) moveInto([f.id], parent);
+    return { id: f.id, title: getNode(f.id)!.title };
+  },
+  mergeCollections: (p) => {
+    if (!mergeFolder(collection(p.id).id, collection(p.intoId).id)) throw new Error("A collection can't be merged into itself or a collection inside it");
+    return { id: p.intoId };
+  },
+  removeCollection: (p) => {
+    const f = collection(p.id);
+    const { bookmarks } = countNodes(f.children);
+    trashNodes([f.id]);
+    return { removedBookmarks: bookmarks };
+  },
+  renameTag: (p) => {
+    const tag = usedTag(p.tag);
+    const to = normalizeTag(str(p.to, 100));
+    if (!to) throw new Error("Give the new name");
+    renameTag(tag, to);
+    return { tag: to };
+  },
+  deleteTag: (p) => {
+    const tag = usedTag(p.tag);
+    deleteTag(tag);
+    return { deleted: tag };
+  },
   search: async (p) => {
     const terms = parseQuery(str(p.query, 500));
     const inside = await contentHits(terms.filter((t) => t.field === "text").map((t) => t.value));

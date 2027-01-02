@@ -6,11 +6,11 @@ import { pruneStorage } from "./pages";
 import { suggestFor } from "./suggest";
 import { updateSettings } from "./updates-ui";
 import type { Node } from "./model";
-import { parseTags, tagCounts, walk } from "./model";
+import { findById, parseTags, tagCounts, walk } from "./model";
 import { dataDir, fetchMeta, isAndroid, isTauri, listBackups, readBackup } from "./backend";
-import { EXPORT_FORMATS, parseJson, type ExportFormat } from "./formats";
-import { addBookmark, findDuplicatesOf, replaceLibrary, saveSettings, state, notify, persistNow } from "./store";
-import { exportLibrary } from "./actions";
+import { EXPORT_FORMATS, filesIn, parseJson, type ExportFormat } from "./formats";
+import { addBookmark, findDuplicatesOf, getNode, replaceLibrary, saveSettings, state, notify, persistNow } from "./store";
+import { exportFiles, exportLibrary } from "./actions";
 import { ICON_FOLDER, ICON_SEARCH } from "./icons";
 import { esc, h, openModal, toast } from "./ui";
 import { domainOf, isWebUrl, withScheme } from "./urls";
@@ -245,9 +245,18 @@ function pickCollection(title: string, options: { id: string; label: string; dep
 
 export function exportDialog(folderId: string | null = null, folderTitle?: string, ids?: string[]): void {
   const m = openModal(ids ? trn(ids.length, "Export {0} bookmark", "Export {0} bookmarks") : folderTitle ? tr("Export “{0}”", folderTitle) : tr("Export library"));
-  let format: ExportFormat = "html";
+  let format: ExportFormat | "files" = "html";
   const notes = h("input", { type: "checkbox" });
-  const notesRow = h("label.check", { hidden: true }, notes, h("span", { textContent: tr("Include my notes and highlights") }));
+  const notesRow = h("label.check.below-list", { hidden: true }, notes, h("span", { textContent: tr("Include my notes and highlights") }));
+  const part = (textContent: string) => {
+    const input = h("input", { type: "checkbox", checked: true });
+    return { input, row: h("label.check", {}, input, h("span", { textContent })) };
+  };
+  const covers = part(tr("Cover images"));
+  const descriptions = part(tr("Descriptions"));
+  const tags = part(tr("Tags"));
+  const theme = h("select", {}, h("option", { value: "auto", textContent: tr("Like the visitor's system") }), h("option", { value: "light", textContent: tr("Light") }), h("option", { value: "dark", textContent: tr("Dark") }));
+  const pageOptions = h("div.radio-list", { hidden: true }, covers.row, descriptions.row, tags.row, h("label.field.inline", {}, h("span.field-label", { textContent: tr("Theme") }), theme));
   const list = h("div.radio-list");
   for (const f of EXPORT_FORMATS) {
     if ((folderId || ids) && f.id === "json") continue;
@@ -255,10 +264,22 @@ export function exportDialog(folderId: string | null = null, folderTitle?: strin
     input.addEventListener("change", () => {
       format = f.id;
       notesRow.hidden = format !== "page" && format !== "rss";
+      pageOptions.hidden = format !== "page";
     });
     list.append(h("label.check", {}, input, h("span", { textContent: f.label })));
   }
-  m.body.append(list, notesRow);
+  const folder = folderId ? findById(state.lib.forest, folderId)?.node.children : undefined;
+  const nodes = ids?.map(getNode).filter((n): n is Node => !!n) ?? folder ?? state.lib.forest;
+  const files = isTauri() && !isAndroid() ? filesIn(nodes).length : 0;
+  if (files) {
+    const input = h("input", { type: "radio", name: "fmt", value: "files" });
+    input.addEventListener("change", () => {
+      format = "files";
+      notesRow.hidden = pageOptions.hidden = true;
+    });
+    list.append(h("label.check", {}, input, h("span", { textContent: tr("The stored files themselves (ZIP, {0})", files) })));
+  }
+  m.body.append(list, notesRow, pageOptions);
   m.footer.append(
     h("button.btn.secondary", { type: "button", textContent: tr("Cancel"), onclick: () => m.close() }),
     h("button.btn.primary", {
@@ -266,7 +287,11 @@ export function exportDialog(folderId: string | null = null, folderTitle?: strin
       textContent: tr("Export"),
       onclick: async () => {
         m.close();
-        await exportLibrary(format, folderId, notes.checked, ids);
+        if (format === "files") await exportFiles(folderId, ids);
+        else {
+          const hide = (["covers", "descriptions", "tags"] as const).filter((x) => !{ covers, descriptions, tags }[x].input.checked);
+          await exportLibrary(format, folderId, { notes: notes.checked, hide, theme: theme.value as "auto" | "light" | "dark" }, ids);
+        }
       },
     }),
   );
@@ -335,6 +360,22 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
     saveSettings();
   });
 
+  const choice = <K extends "linkRules" | "linkDays">(key: K, options: [(typeof s)[K], string][]) => {
+    const sel = h("select", {}, ...options.map(([v, label]) => h("option", { value: String(v), textContent: label })));
+    sel.value = String(s[key]);
+    sel.addEventListener("change", () => {
+      s[key] = options[sel.selectedIndex][0];
+      saveSettings();
+    });
+    return sel;
+  };
+  const linkRules = choice("linkRules", [
+    ["gone", tr("Only when the page is gone")],
+    ["normal", tr("Also when the site is gone")],
+    ["strict", tr("Any error or timeout")],
+  ]);
+  const linkDays = choice("linkDays", [[0, tr("Never")], [30, tr("Every month")], [90, tr("Every three months")], [180, tr("Every six months")]]);
+
   m.body.append(
     h("h3.settings-h", { textContent: tr("Appearance") }),
     h("div.grid-2", {}, h("label.field", {}, h("span.field-label", { textContent: tr("Theme") }), themeSel), h("div.field", {}, h("span.field-label", { textContent: tr("Accent") }), swatches)),
@@ -348,6 +389,9 @@ export async function settingsDialog(appearance: AppearanceHooks): Promise<void>
     ...(isAndroid() ? [] : [toggle(tr("Keep the linked bookmarks file in sync"), tr("When a Netscape HTML file is linked (File → Open & link), write every change back to it."), "autoSyncFile")]),
     toggle(tr("Confirm before deleting a collection"), tr("Deleted items always go to the trash first."), "confirmFolderDelete"),
     h("label.field.inline", {}, h("span.field-label", { textContent: tr("Empty trash items older than") }), trashDays),
+    h("label.field.inline", {}, h("span.field-label", { textContent: tr("Count a link as broken") }), linkRules),
+    h("label.field.inline", {}, h("span.field-label", { textContent: tr("Check links automatically") }), linkDays),
+    h("p.muted", { textContent: tr("A few links a minute while Leaflet is open. Each site sees that its page is visited.") }),
     ...extensionSettings(),
     ...tokenSettings(),
     ...syncSettings(),

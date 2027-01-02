@@ -350,6 +350,52 @@ pub async fn add_file(app: AppHandle, path: String) -> Result<String, String> {
     Ok(target)
 }
 
+#[derive(serde::Deserialize)]
+pub struct Exported {
+    file: String,
+    /// Where it goes inside the archive.
+    name: String,
+}
+
+/// Write stored files into one ZIP file. Returns how many were there.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn export_files(
+    app: AppHandle,
+    files: Vec<Exported>,
+    path: String,
+) -> Result<usize, String> {
+    write_zip(&sub_dir(&app, "files")?, &files, Path::new(&path))
+}
+
+#[cfg(desktop)]
+fn write_zip(dir: &Path, files: &[Exported], to: &Path) -> Result<usize, String> {
+    // Stored as they are: most kinds of files are compressed already.
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .large_file(true);
+    let part = to.with_extension("zip.part");
+    let write = || -> Result<usize, String> {
+        let mut out = zip::ZipWriter::new(fs::File::create(&part).map_err(|e| e.to_string())?);
+        let mut count = 0;
+        for f in files {
+            let Ok(mut from) = fs::File::open(dir.join(safe_name(&f.file)?)) else {
+                continue; // not on this device yet
+            };
+            out.start_file(f.name.as_str(), options)
+                .map_err(|e| e.to_string())?;
+            std::io::copy(&mut from, &mut out).map_err(|e| e.to_string())?;
+            count += 1;
+        }
+        out.finish().map_err(|e| e.to_string())?;
+        fs::rename(&part, to).map_err(|e| e.to_string())?;
+        Ok(count)
+    };
+    write().inspect_err(|_| {
+        let _ = fs::remove_file(&part);
+    })
+}
+
 /// Download the PDF or EPUB file behind a link into the library folder.
 /// Returns the name it is stored under.
 #[tauri::command]
@@ -584,6 +630,30 @@ mod tests {
             fold("Don\u{2019}t \u{2013} \u{201c}A\u{a0}B\u{201d}"),
             "don't - \"a b\""
         );
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn files_are_exported_with_their_folders() {
+        let dir = std::env::temp_dir().join(format!("leaflet-zip-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "hello").unwrap();
+        let wanted = |file: &str, name: &str| Exported {
+            file: file.into(),
+            name: name.into(),
+        };
+        let to = dir.join("out.zip");
+        let files = [
+            wanted("a.txt", "Work/a.txt"),
+            wanted("gone.txt", "gone.txt"),
+        ];
+        assert_eq!(write_zip(&dir, &files, &to), Ok(1));
+        let mut zip = zip::ZipArchive::new(fs::File::open(&to).unwrap()).unwrap();
+        assert_eq!(zip.len(), 1);
+        let text = std::io::read_to_string(zip.by_name("Work/a.txt").unwrap()).unwrap();
+        assert_eq!(text, "hello");
+        assert!(write_zip(&dir, &[wanted("../x", "x")], &to).is_err());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

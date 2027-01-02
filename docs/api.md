@@ -39,9 +39,17 @@ header.
 | `list_collections` | List collections and tags | yes |
 | `get_bookmark` | One bookmark, with its saved text if asked | yes |
 | `save_bookmark` | Save a page | no |
-| `update_bookmark` | Change the title, note, tags, collection or favorite | no |
+| `update_bookmark` | Change the title, note, tags, collection, favorite or reminder | no |
+| `update_bookmarks` * | Add or remove tags, move, or favorite up to 500 bookmarks | no |
 | `create_collection` | Create a collection | no |
+| `update_collection` * | Rename or move a collection, or change its note | no |
+| `merge_collections` * | Move everything in one collection into another | no |
+| `trash_collection` * | Move a collection and its contents to the trash | no |
+| `rename_tag`, `delete_tag` * | Change or remove a tag everywhere | no |
+| `add_highlight`, `update_highlight`, `remove_highlight` * | Manage highlights | no |
 | `trash_bookmark` | Move a bookmark to the trash | no |
+
+\* From the next release, as are reminders.
 
 Every change can be undone in Leaflet with <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
 
@@ -66,12 +74,21 @@ curl http://127.0.0.1:47615/v1/call \
 | `get` | `id`, `text` (true to include the saved text), `offset` | yes |
 | `suggest` | `url`, `title` | yes |
 | `save` | `url`, or `id` to change one; `title`, `note`, `tags`, `folderId`, `favorite`, `remindAt` | no |
-| `saveMany` | `items` (each with `url` and `title`), `collection` | no |
+| `saveMany` | `items` (each with `url` and `title`), `collection`, `tags` * | no |
+| `updateMany` * | `ids`, `addTags`, `removeTags`, `folderId`, `favorite` | no |
 | `createCollection` | `title`, `parentId` | no |
+| `updateCollection` * | `id`, `title`, `note`, `parentId` | no |
+| `mergeCollections` * | `id`, `intoId` | no |
+| `removeCollection` * | `id` (moves it to the trash) | no |
+| `renameTag` * | `tag`, `to` | no |
+| `deleteTag` * | `tag` | no |
 | `highlight` | `url` or `id`, `text`, `color`, `note` | no |
+| `updateHighlight` | `id`, `highlightId`, `color`, `note` | no |
+| `removeHighlight` | `id`, `highlightId` | no |
 | `remove` | `id` (moves it to the trash) | no |
 
-`query` takes the same filters as the search box. Times are in seconds since 1970.
+`query` takes the same filters as the search box. Times are in seconds since 1970. From the next release, `remindAt` also
+takes a local time such as `2026-01-31T09:00`. Methods marked * need it too.
 Text comes in parts of 50,000 characters; use `offset` and `textLength` to get the
 rest.
 

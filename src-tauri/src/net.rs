@@ -97,6 +97,20 @@ pub struct LinkStatus {
     ok: bool,
     final_url: Option<String>,
     error: Option<String>,
+    /// "address" when the name of the site is unknown.
+    reason: Option<&'static str>,
+}
+
+/// The name of the site could not be looked up.
+fn unknown_address(e: &reqwest::Error) -> bool {
+    let mut source = std::error::Error::source(e);
+    while let Some(s) = source {
+        if s.to_string().contains("dns error") {
+            return true;
+        }
+        source = s.source();
+    }
+    false
 }
 
 async fn check_one(client: &reqwest::Client, url: String) -> LinkStatus {
@@ -107,6 +121,7 @@ async fn check_one(client: &reqwest::Client, url: String) -> LinkStatus {
             ok: true,
             final_url: None,
             error: Some(e),
+            reason: None,
         };
     }
     // Try HEAD first (cheap); many servers mishandle it, so fall back to GET.
@@ -126,6 +141,7 @@ async fn check_one(client: &reqwest::Client, url: String) -> LinkStatus {
                 ok,
                 final_url: Some(r.url().to_string()),
                 error: None,
+                reason: None,
             }
         }
         Err(e) => LinkStatus {
@@ -133,6 +149,7 @@ async fn check_one(client: &reqwest::Client, url: String) -> LinkStatus {
             status: 0,
             ok: false,
             final_url: None,
+            reason: unknown_address(&e).then_some("address"),
             error: Some(e.to_string()),
         },
     }
@@ -176,6 +193,7 @@ mod tests {
             .unwrap();
             assert!(results[0].ok);
             assert!(!results[1].ok);
+            assert_eq!(results[1].reason, Some("address"));
         });
     }
 

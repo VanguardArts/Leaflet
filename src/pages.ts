@@ -12,6 +12,7 @@ import { getNode, libraryVersion, notify, patchSilently, state } from "./store";
 import { markText, unmark } from "./mark-text";
 import { esc, formatDateTime, h, openModal, showToast, toast } from "./ui";
 import { isWebUrl } from "./urls";
+import { readerLook } from "./reader-look";
 import { locale, tr } from "./i18n";
 
 const loader: Loader = {
@@ -160,6 +161,7 @@ export function showReader(node: Node, copy: PageCopy): void {
   });
   m.footer.append(
     h("span.muted.footer-hint", { textContent: tr("Select text to highlight it") }),
+    readerLook(m),
     h("button.btn.secondary", { type: "button", textContent: tr("Exact copy"), title: tr("Show the page with its own layout; made now if there is none yet"), onclick: () => (m.close(), void openExact(node.id)) }),
     h("button.btn.secondary", { type: "button", textContent: tr("Save again"), title: tr("Download the page again and replace this copy"), onclick: () => (m.close(), void archiveMany([node.id])) }),
     h("button.btn.primary", { type: "button", textContent: tr("Open original"), onclick: () => void openLink(node.url) }),

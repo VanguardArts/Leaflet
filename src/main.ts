@@ -12,9 +12,12 @@
 // native calls in backend.ts; dialogs in dialogs.ts; actions in actions.ts.
 
 import { COLOR_NAMES } from "./highlight-bar";
-import type { Node } from "./model";
-import { allBookmarks, countNodes, findById, HIGHLIGHT_COLORS, isFolder, parseTags, pathTo, tagCounts, tagTotals, tagTree } from "./model";
+import type { ContentKind, Node } from "./model";
+import { allBookmarks, countNodes, findById, HIGHLIGHT_COLORS, isFolder, parseTags, pathTo, tagCounts, tagTotals, tagTree, walk } from "./model";
 import {
+  DETAILS,
+  type Detail,
+  type ViewLook,
   addFolder,
   addTagsTo,
   applyLook,
@@ -65,9 +68,12 @@ import {
   type DropPosition,
   type Layout,
 } from "./store";
+import { plainNote, renderNote } from "./note";
+import { initLinkChecks } from "./link-check";
 import {
   addFiles,
   checkLinksFor,
+  storeFiles,
   copyLinks,
   copyText,
   enrich,
@@ -112,7 +118,7 @@ import {
   type SortMode,
   type View,
 } from "./views";
-import { highlightTerms } from "./search";
+import { fold, highlightTerms } from "./search";
 import { detectKind, domainOf, faviconUrl, isWebUrl } from "./urls";
 import { isTauri } from "./backend";
 import * as I from "./icons";
@@ -702,7 +708,12 @@ function renderHeader(): void {
       ),
     );
   }
-  controls.append(sortBtn, seg, inspectorToggle);
+  const viewBtn = h("button.btn.icon-btn.view-btn", { type: "button", title: tr("What to show"), "aria-label": tr("What to show"), html: I.ICON_VIEW });
+  viewBtn.addEventListener("click", () => {
+    const r = viewBtn.getBoundingClientRect();
+    showViewMenu(r.left, r.bottom + 4);
+  });
+  controls.append(sortBtn, seg, viewBtn, inspectorToggle);
 
   const top = h("div.main-header-top", {}, h("div.main-title", {}, crumbs, title, count), controls);
   header.replaceChildren(top);
@@ -726,6 +737,62 @@ function renderHeader(): void {
       header.append(chips);
     }
   }
+  const places = state.query ? matchingPlaces() : [];
+  if (places.length) header.append(h("div.subcollections", {}, ...places));
+}
+
+const KIND_NAMES: Record<ContentKind, string> = { link: tr("Link"), article: tr("Article"), video: tr("Video"), image: tr("Image"), document: tr("Document"), audio: tr("Audio") };
+
+/** Collections and tags whose name has every word that was searched for. */
+function matchingPlaces(): HTMLElement[] {
+  const words = state.terms.filter((t) => t.field === "text" && !t.negate).map((t) => t.value);
+  if (!words.length) return [];
+  const fits = (name: string) => words.every((w) => fold(name).includes(w));
+  const folders: Node[] = [];
+  walk(state.lib.forest, (n) => void (n.type === "folder" && fits(n.title) && folders.push(n)));
+  const chip = (icon: string, label: string, count: number, view: View, color?: string) =>
+    h(
+      "button.chip.folder-chip",
+      { type: "button", onclick: () => (applyQuery(""), setView(view)) },
+      h("span", { html: icon, style: color ? `color:${color}` : "" }),
+      h("span", { textContent: label }),
+      h("span.muted", { textContent: String(count) }),
+    );
+  return [
+    ...folders.slice(0, 8).map((f) => chip(I.ICON_FOLDER, f.title, deepCount(f), { kind: "collection", id: f.id }, f.color)),
+    ...[...tagsNow()].filter(([t]) => fits(t)).slice(0, 8).map(([t, n]) => chip(I.ICON_TAG, t, n, { kind: "tag", tag: t })),
+  ];
+}
+
+const DETAIL_LABELS: Record<Detail, string> = { cover: tr("Cover image"), icon: tr("Site icon"), desc: tr("Note or description"), tags: tr("Tags"), domain: tr("Website"), path: tr("Collection"), date: tr("Date") };
+
+/** What the current layout can show of a bookmark. */
+function detailsOf(layout: Layout): Detail[] {
+  if (layout === "headlines") return ["icon", "tags", "domain", "date"];
+  return DETAILS.filter((d) => (d === "cover" ? layout !== "list" : d === "desc" ? layout !== "moodboard" : true));
+}
+
+/** Opens again after each choice, so that several can be made in a row. */
+function showViewMenu(x: number, y: number): void {
+  const choose = (look: ViewLook) => () => {
+    setLook(look);
+    showViewMenu(x, y);
+  };
+  showMenu(
+    [
+      { heading: tr("Show") },
+      ...detailsOf(state.layout).map((d) => ({
+        label: DETAIL_LABELS[d],
+        checked: !state.hidden.includes(d),
+        run: choose({ hidden: state.hidden.includes(d) ? state.hidden.filter((x) => x !== d) : [...state.hidden, d] }),
+      })),
+      { heading: tr("Spacing") },
+      { label: tr("Comfortable"), checked: !state.compact, run: choose({ compact: false }) },
+      { label: tr("Compact"), checked: state.compact, run: choose({ compact: true }) },
+    ],
+    x,
+    y,
+  );
 }
 
 function setLayout(l: Layout): void {
@@ -861,7 +928,8 @@ let showPaths = false;
 
 function renderItems(): void {
   const box = $("#items");
-  const key = `${itemsKey}|${state.layout}|${state.settings.remoteImages}`;
+  const shape = `${state.compact ? " compact" : ""}${state.hidden.map((d) => ` no-${d}`).join("")}`;
+  const key = `${itemsKey}|${state.layout}|${state.settings.remoteImages}|${shape}`;
   if (key === drawnKey) {
     updateItemStates(box);
     return;
@@ -873,7 +941,7 @@ function renderItems(): void {
   chunkObserver = null;
   const heights = sameList ? chunks.map((c) => c.style.height) : [];
   chunks = [];
-  box.className = `items layout-${state.layout}${state.selection.size > 1 ? " multi" : ""}`;
+  box.className = `items layout-${state.layout}${shape}${state.selection.size > 1 ? " multi" : ""}`;
   box.replaceChildren();
 
   if (!items.length) {
@@ -893,7 +961,7 @@ function renderItems(): void {
  * scrollbar is right, but only the blocks near the screen hold elements.
  */
 function renderChunks(box: HTMLElement, heights: string[]): void {
-  const estimate = (state.layout === "headlines" ? 34 : 61) * CHUNK;
+  const estimate = (state.layout === "headlines" ? 34 : 61 - (state.hidden.includes("desc") ? 14 : 0)) * (state.compact ? 0.8 : 1) * CHUNK;
   const observer = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
@@ -1016,7 +1084,7 @@ function itemEl(item: Item, terms: string[], showPath: boolean): HTMLElement {
   const marks = broken + extras;
   const check = `<span class="check" title="${tr("Select")}">${I.ICON_CHECK}</span><button class="item-more phone-only" type="button" aria-label="${tr("Options")}">${I.ICON_MORE}</button>`;
   const quote = state.view.kind === "highlights" ? n.highlights?.map((x) => `“${x.text}”`).join("  ") : "";
-  const desc = quote || n.note || n.excerpt || "";
+  const desc = quote || (n.note && plainNote(n.note)) || n.excerpt || "";
   const icon = n.type === "folder" ? `<span class="kind-icon">${I.ICON_FOLDER}</span>` : faviconHtml(n);
 
   switch (state.layout) {
@@ -1172,11 +1240,12 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
 
   const note = h("textarea", { rows: 4, value: node.note ?? "", placeholder: tr("Add a note…"), name: "note", disabled: trashed });
   note.addEventListener("change", () => updateNode(node.id, { note: note.value.trim() }, tr("Edit note")));
+  const noteField = field(tr("Note"), noteBox(note, trashed));
 
   const form = h("div.inspector-form", {}, field(tr("Title"), title), field("URL", url, urlActions));
 
   if (node.excerpt) form.append(h("div.field", {}, h("span.field-label", { textContent: tr("Description") }), h("p.excerpt", { textContent: node.excerpt })));
-  form.append(field(tr("Note"), note), field(tr("Tags"), tagEditor(node, trashed)));
+  form.append(noteField, field(tr("Tags"), tagEditor(node, trashed)));
   if (node.highlights?.length) form.append(highlightList(node, trashed));
 
   if (!trashed) {
@@ -1192,7 +1261,7 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
     "dl.meta-list",
     {},
     h("dt", { textContent: tr("Type") }),
-    h("dd", { textContent: kind[0].toUpperCase() + kind.slice(1) }),
+    h("dd", { textContent: KIND_NAMES[kind] }),
     h("dt", { textContent: tr("Added") }),
     h("dd", { textContent: formatDateTime(node.addDate) }),
     h("dt", { textContent: tr("Last opened") }),
@@ -1231,6 +1300,41 @@ function renderBookmarkInspector(panel: HTMLElement, node: Node): void {
     );
   }
   panel.append(actions);
+}
+
+/** A note that is shown formatted, and edited as text after a click on it. */
+function noteBox(input: HTMLTextAreaElement, readonly: boolean): HTMLElement {
+  if (!input.value.trim()) return input;
+  const view = h("div.note-view", { tabIndex: readonly ? undefined : 0, title: readonly ? undefined : tr("Click to edit") });
+  view.append(renderNote(input.value));
+  const box = h("div", {}, view, input);
+  input.hidden = true;
+  const edit = () => {
+    if (readonly) return;
+    input.style.height = `${Math.max(view.offsetHeight + 24, 96)}px`;
+    view.hidden = true;
+    input.hidden = false;
+    input.focus();
+  };
+  view.addEventListener("click", (e) => {
+    e.preventDefault(); // the label around it would pass the click on
+    const a = (e.target as HTMLElement).closest("a");
+    if (a) void openLink(a.href);
+    else if (!getSelection()?.toString()) edit();
+  });
+  view.addEventListener("keydown", (e) => {
+    if (e.target !== view || e.key !== "Enter") return;
+    e.preventDefault();
+    e.stopPropagation();
+    edit();
+  });
+  input.addEventListener("blur", () => {
+    view.replaceChildren(renderNote(input.value));
+    if (!input.value.trim()) return;
+    input.hidden = true;
+    view.hidden = false;
+  });
+  return box;
 }
 
 function highlightList(node: Node, readonly: boolean): HTMLElement {
@@ -1639,7 +1743,7 @@ function showItemMenu(id: string, x: number, y: number): void {
       ...(!many && isWebUrl(node.url) ? [{ label: tr("Find in the Wayback Machine"), icon: I.ICON_CLOCK, run: () => void openLink(`https://web.archive.org/web/${node.url}`) }] : []),
       { label: tr("Remind me…"), icon: I.ICON_BELL, run: () => reminderDialog(ids) },
       { label: tr("Refresh details"), icon: I.ICON_REFRESH, run: () => void refreshMetadata(ids) },
-      { label: tr("Check link") + (many ? "s" : ""), icon: I.ICON_BROKEN, run: () => void checkLinksFor(ids) },
+      { label: many ? tr("Check links") : tr("Check link"), icon: I.ICON_BROKEN, run: () => void checkLinksFor(ids) },
       { label: many ? tr("Export these…") : tr("Export…"), icon: I.ICON_EXPORT, run: () => exportDialog(null, undefined, ids) },
       "separator",
       { label: tr("Delete"), icon: I.ICON_TRASH, hint: "Del", danger: true, run: () => trashWithUndo(ids) },
@@ -2574,9 +2678,11 @@ async function init(): Promise<void> {
   initPhone({
     back: goBack,
     add: (url, title) => openAddDialog(currentFolderId(), url, title),
+    files: (paths) => void storeFiles(paths, currentFolderId()),
     noLink: () => toast(tr("There is no link in what you shared.")),
   });
   initUpdates();
+  initLinkChecks();
   setContentSearchHook(searchPages);
   void initBridge();
   window.setTimeout(() => void indexFiles(), 5000);

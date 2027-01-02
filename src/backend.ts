@@ -163,6 +163,8 @@ export interface LinkStatus {
   ok: boolean;
   finalUrl?: string;
   error?: string;
+  /** "address" when the site does not exist (any more). */
+  reason?: string;
 }
 
 export async function checkLinks(urls: string[]): Promise<LinkStatus[]> {

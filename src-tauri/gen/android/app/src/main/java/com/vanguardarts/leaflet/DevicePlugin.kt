@@ -84,7 +84,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   override fun onNewIntent(intent: Intent) = remember(intent)
 
   private fun remember(intent: Intent?) {
-    if (intent?.action == Intent.ACTION_SEND && intent.hasExtra(Intent.EXTRA_TEXT)) shared = intent
+    if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) shared = intent
   }
 
   private fun work(invoke: Invoke, job: () -> JSObject?) {
@@ -97,7 +97,19 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  // ---- Links shared from other apps ----
+  // ---- Links and files shared from other apps ----
+
+  @Suppress("DEPRECATION")
+  private fun filesIn(intent: Intent?): List<String> {
+    val uris = when (intent?.action) {
+      Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
+      Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+      else -> emptyList()
+    }
+    // Only what the other app hands over, never Leaflet's own files.
+    return uris.filter { it.scheme == "content" && it.authority?.startsWith(activity.packageName) == false }
+      .map { it.toString() }
+  }
 
   @Command
   fun takeShared(invoke: Invoke) {
@@ -106,6 +118,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().apply {
       put("text", intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
       put("title", intent?.getStringExtra(Intent.EXTRA_SUBJECT))
+      put("files", JSArray(filesIn(intent)))
     })
   }
 

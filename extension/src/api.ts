@@ -14,6 +14,7 @@ export interface Saved {
   favorite: boolean;
   folderId: string | null;
   highlights: Highlight[];
+  remindAt?: number | null;
 }
 
 export interface Info {

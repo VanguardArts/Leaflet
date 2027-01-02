@@ -309,7 +309,7 @@ if (typeof document !== "undefined") {
       if (!openMenuEl) return;
       if (e.key === "Escape") {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation(); // a window behind the menu stays open
         closeMenu();
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();

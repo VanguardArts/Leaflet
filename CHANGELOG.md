@@ -6,6 +6,38 @@ All notable changes to Leaflet are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+- **Choose what each view shows**: cover, icon, description, tags, website,
+  collection and date, with comfortable or compact spacing. Each collection
+  remembers its own.
+- **Reader look**: three fonts, text size, line width and page color (like the app,
+  white, sepia or black), for saved copies and EPUB files.
+- **Formatted notes**: headings, lists, quotes, bold, italic, code and links, in
+  Markdown. Click a note to edit it.
+- **Automatic link checks**, every month, three months or six months, a few links a
+  minute. Off until you turn them on in Settings.
+- **Choose what counts as a broken link**: only missing pages, missing sites too, or
+  any error.
+- **Search finds collections and tags** by name, shown above the results. The new
+  `info:` operator looks in titles and descriptions.
+- **Export stored files** as a ZIP with a folder for each collection, and highlights
+  as a CSV spreadsheet.
+- **Shared web pages** can leave out covers, descriptions or tags, and can have a
+  fixed light or dark theme.
+- **AI assistants** can now rename and delete tags, change, merge and trash
+  collections, edit many bookmarks at once, and manage highlights and reminders.
+- **Android: share files and images to Leaflet**, one or several at a time.
+- **Extension**: choose which open tabs to save, with tags; set a reminder when you
+  save; German, Spanish and French.
+
+### Changed
+- Slow sites and server errors no longer mark a link as broken, unless you choose
+  **Any error or timeout**. A check without a connection marks nothing.
+
+### Fixed
+- Pressing <kbd>Esc</kbd> in a menu over a window closed the window too.
+- Some texts stayed in English in other languages.
+
 ## [0.9.2] - 2027-01-02
 
 For Firefox, this release again comes with the extension of 0.8.0, which works with

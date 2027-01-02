@@ -58,6 +58,8 @@ pub fn run() {
             archive::fetch_styles,
             archive::fetch_file,
             archive::add_file,
+            #[cfg(desktop)]
+            archive::export_files,
             archive::read_file,
             archive::file_path,
             archive::sync_write,

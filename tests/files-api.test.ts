@@ -125,6 +125,51 @@ describe("assistant access", () => {
     expect((await tool("list_bookmarks", {})).data.total).toBe(0);
     expect(state.lib.trash).toHaveLength(1);
   });
+  it("edits tags, collections, highlights and many bookmarks at once", async () => {
+    const save = async (url: string, tags: string[], folderId?: string) => (await tool("save_bookmark", { url, tags, folderId })).data.bookmark.id as string;
+    const { data: a } = await tool("create_collection", { title: "A" });
+    const { data: b } = await tool("create_collection", { title: "B" });
+    const ids = [await save("https://1.test/", ["old", "old/sub"]), await save("https://2.test/", ["new"], a.id)];
+    const get = async (id: string) => (await tool("get_bookmark", { id })).data.bookmark;
+
+    await tool("rename_tag", { tag: "old", to: "New" });
+    expect((await get(ids[0])).tags).toEqual(["new", "new/sub"]);
+    await tool("delete_tag", { tag: "new" });
+    expect((await get(ids[0])).tags).toEqual([]);
+    expect((await tool("delete_tag", { tag: "new" })).failed).toBe(true);
+
+    await tool("update_bookmarks", { ids, addTags: ["x", "y"], removeTags: ["y"], folderId: b.id, favorite: true });
+    for (const id of ids) expect(await get(id)).toMatchObject({ tags: ["x"], folderId: b.id, favorite: true });
+    await tool("update_bookmarks", { ids: [ids[0]], folderId: "" });
+    expect((await get(ids[0])).folderId).toBeNull();
+    expect((await get(ids[0])).tags).toEqual(["x"]);
+    expect((await tool("update_bookmarks", { ids: [ids[0], "nope"], addTags: ["z"] })).failed).toBe(true);
+    expect((await get(ids[0])).tags).toEqual(["x"]);
+
+    await tool("update_collection", { id: b.id, title: "B2", parentId: a.id });
+    expect((await tool("update_collection", { id: a.id, parentId: b.id })).failed).toBe(true);
+    expect((await tool("list_collections", {})).data.collections.map((c: any) => c.label)).toEqual(["A", "A / B2"]);
+    expect((await tool("merge_collections", { id: a.id, intoId: b.id })).failed).toBe(true);
+    await tool("merge_collections", { id: b.id, intoId: a.id });
+    expect((await get(ids[1])).folderId).toBe(a.id);
+
+    const { data: h } = await tool("add_highlight", { id: ids[1], text: "a passage", color: "blue" });
+    await tool("update_highlight", { id: ids[1], highlightId: h.highlight.id, note: "why" });
+    expect((await get(ids[1])).highlights[0]).toMatchObject({ text: "a passage", color: "blue", note: "why" });
+    expect((await tool("remove_highlight", { id: ids[1], highlightId: "nope" })).failed).toBe(true);
+    await tool("remove_highlight", { id: ids[1], highlightId: h.highlight.id });
+    expect((await get(ids[1])).highlights).toEqual([]);
+
+    expect((await tool("trash_collection", { id: a.id })).data.removedBookmarks).toBe(1);
+    expect((await tool("list_bookmarks", {})).data.total).toBe(1);
+  });
+  it("sets reminders in local time", async () => {
+    const { data } = await tool("save_bookmark", { url: "https://r.test/", remindAt: "2030-01-31T09:00" });
+    expect(data.bookmark.remindAt).toBe(new Date(2030, 0, 31, 9).getTime() / 1000);
+    expect((await tool("update_bookmark", { id: data.bookmark.id, remindAt: "2030-02-01" })).data.bookmark.remindAt).toBe(new Date(2030, 1, 1, 9).getTime() / 1000);
+    expect((await tool("update_bookmark", { id: data.bookmark.id, remindAt: "soon" })).failed).toBe(true);
+    expect((await tool("update_bookmark", { id: data.bookmark.id, remindAt: "" })).data.bookmark.remindAt).toBeNull();
+  });
   it("reports mistakes instead of guessing", async () => {
     expect((await tool("save_bookmark", { url: "https://v.test/", folderId: "nope" })).failed).toBe(true);
     expect((await tool("save_bookmark", { url: "file:///etc/passwd" })).failed).toBe(true);

@@ -183,7 +183,8 @@ your platform. This **permanently removes your library and its backups**. A
 **See**
 - **Four layouts**: List, Cards (with cover images), Headlines (dense) and
   Moodboard (masonry), with seven sort orders and an optional "include nested
-  collections" mode. Since 0.9.1, each collection remembers its own.
+  collections" mode. Since 0.9.1, each collection remembers its own. The next
+  release lets you choose which details to show, and a compact spacing.
 - **Rich previews**: the desktop app fetches each page's title, description,
   preview image and favicon directly from the site, with no third-party
   services. You can turn this off for a fully offline UI.
@@ -201,6 +202,8 @@ your platform. This **permanently removes your library and its backups**. A
   browser show up here, and the other way round.
 - **PDF and EPUB reader** (0.9.1) with highlights and notes. A PDF or EPUB
   behind a link can be saved and read the same way.
+- **Reader look and formatted notes** (next release): font, text size, line width and
+  page color, and notes in Markdown.
 - **Reminders** for links you want to come back to. On a
   computer they appear while Leaflet is running, and missed ones at the next
   start. On Android they also appear when Leaflet is closed.
@@ -225,7 +228,8 @@ your platform. This **permanently removes your library and its backups**. A
 **Maintain**
 - **Duplicate finder** with one-click merge. It keeps the oldest copy and folds
   in the other copies' tags, notes and favorite flag.
-- **Broken-link checker**: concurrent, native, and polite (HEAD first, then GET).
+- **Broken-link checker**: concurrent, native, and polite (HEAD first, then GET). The
+  next release can check by itself and lets you choose what counts as broken.
 - **Trash** that restores items to their original collection and empties itself
   after a configurable number of days.
 - **Undo / redo** for every change (100 steps), **automatic saving** to the
@@ -257,7 +261,8 @@ your platform. This **permanently removes your library and its backups**. A
 - **More sources** (0.9.1): Instapaper, Readwise Reader, Diigo, Toby,
   Omnivore, Evernote web clips, and Firefox and Chromium bookmark files.
 - **Export** the whole library or a single collection to Netscape HTML, lossless
-  Leaflet JSON, Raindrop-compatible CSV, or Markdown.
+  Leaflet JSON, Raindrop-compatible CSV, or Markdown. The next release adds stored
+  files as a ZIP and highlights as CSV.
 - **Linked file sync**: open a `bookmarks.html` and Leaflet updates it after
   every change, so it stays a plain file you own.
 
@@ -415,7 +420,7 @@ Installers/bundles for your platform are written to `src-tauri/target/release/bu
   unless you turn on sync and choose a shared folder. Network requests go only to
   the sites you bookmark (page previews, favicons, saved copies and link checks)
   and to GitHub when checking for updates, which is manual unless you choose
-  otherwise. All of these can be switched off in Settings.
+  otherwise. Automatic link checks (next release) are off until you turn them on. All of these can be switched off in Settings.
 - **AI assistants only if you connect one.** Leaflet contains no AI. An assistant
   you give an access token may send what it reads to its own provider.
 - **The browser connection** listens only on this computer (`127.0.0.1`), refuses

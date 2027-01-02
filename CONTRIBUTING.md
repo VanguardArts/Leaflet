@@ -88,6 +88,9 @@ src/
   page-copy.ts — readable page copies: extract and sanitize (pure, tested)
   pages.ts     — saving copies, searching in them, the reader
   mark-text.ts — find and mark passages (also used by the extension)
+  note.ts      — shows notes with simple Markdown (pure, tested)
+  reader-look.ts — font, size and colors of the reader
+  link-check.ts — what counts as a broken link, automatic checks
   reminders.ts — reminder dialog and notifications
   suggest.ts   — local tag and collection suggestions
   share-page.ts — export a collection as a web page
@@ -136,6 +139,9 @@ corrections are welcome. To add a language:
    your language in the order one, two, few, many, other.
 2. Add its name to `LANGUAGES` in `src/i18n.ts`.
 3. Run `npm run check`, which reports missing or broken texts.
+
+The browser extension has its own texts in `extension/locales`, in the same way. Add
+the language to `extension/src/i18n.ts` too.
 
 In the code, wrap texts in `tr("…")`, or `trn(n, "one", "many")` for counts.
 

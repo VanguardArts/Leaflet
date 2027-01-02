@@ -4,7 +4,7 @@
 // does its own updates and refuses an update address.
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const store = process.argv.includes("--store");
@@ -19,14 +19,24 @@ const UPDATES = "https://github.com/VanguardArts/Leaflet/releases/latest/downloa
 // program, even though it runs on the same computer.
 const DATA = { required: ["browsingActivity", "websiteContent", "searchTerms"], optional: ["bookmarksInfo"] };
 
+// The browser shows these texts itself, so they go where it looks for them.
+const DESCRIPTION = "Save pages, links and highlights to Leaflet, the free bookmark manager on your own computer.";
+const SHOWN = { description: DESCRIPTION, button: "Save to Leaflet", save: "Save this page", highlight: "Highlight the selected text", panel: "Open the side panel" };
+const languages = readdirSync(resolve(ext, "locales")).map((f) => f.slice(0, -5));
+const messages = (lang) => {
+  const texts = lang === "en" ? {} : JSON.parse(readFileSync(resolve(ext, "locales", `${lang}.json`), "utf8"));
+  return JSON.stringify(Object.fromEntries(Object.entries(SHOWN).map(([key, text]) => [key, { message: texts[text] ?? text }])), null, 2) + "\n";
+};
+
 const manifest = (target) => ({
   manifest_version: 3,
   name: "Leaflet Bookmarks",
   version,
-  description: "Save pages, links and highlights to Leaflet, the free bookmark manager on your own computer.",
+  default_locale: "en",
+  description: "__MSG_description__",
   homepage_url: "https://github.com/VanguardArts/Leaflet",
   icons,
-  action: { default_popup: "popup.html", default_title: "Save to Leaflet", default_icon: icons },
+  action: { default_popup: "popup.html", default_title: "__MSG_button__", default_icon: icons },
   options_ui: { page: "options.html", open_in_tab: true },
   background: target === "firefox" ? { scripts: ["background.js"] } : { service_worker: "background.js" },
   permissions: ["activeTab", "alarms", "contextMenus", "scripting", ...(target === "firefox" ? [] : ["sidePanel"]), "storage"],
@@ -37,9 +47,9 @@ const manifest = (target) => ({
   omnibox: { keyword: "leaf" },
   commands: {
     _execute_action: { suggested_key: { default: "Alt+Shift+L" } },
-    "save-page": { suggested_key: { default: "Alt+Shift+S" }, description: "Save this page" },
-    highlight: { suggested_key: { default: "Alt+Shift+H" }, description: "Highlight the selected text" },
-    panel: { suggested_key: { default: "Alt+Shift+B" }, description: "Open the side panel" },
+    "save-page": { suggested_key: { default: "Alt+Shift+S" }, description: "__MSG_save__" },
+    highlight: { suggested_key: { default: "Alt+Shift+H" }, description: "__MSG_highlight__" },
+    panel: { suggested_key: { default: "Alt+Shift+B" }, description: "__MSG_panel__" },
   },
   ...(target === "firefox"
     ? { sidebar_action: { default_panel: "panel.html", default_title: "Leaflet", default_icon: icons, open_at_install: false }, browser_specific_settings: { gecko: { id: "leaflet@vanguardarts.vip", strict_min_version: "140.0", ...(store ? {} : { update_url: UPDATES }), data_collection_permissions: DATA } } }
@@ -53,6 +63,10 @@ for (const target of ["chrome", "firefox"]) {
   cpSync(resolve(ext, "static"), out, { recursive: true });
   // The side panel is the popup with a search page next to the form.
   writeFileSync(resolve(out, "panel.html"), readFileSync(resolve(out, "popup.html"), "utf8").replace('class="popup"', 'class="popup panel"'));
+  for (const lang of ["en", ...languages]) {
+    mkdirSync(resolve(out, "_locales", lang), { recursive: true });
+    writeFileSync(resolve(out, "_locales", lang, "messages.json"), messages(lang));
+  }
   cpSync(resolve(root, "LICENSE"), resolve(out, "LICENSE"));
   writeFileSync(resolve(out, "manifest.json"), JSON.stringify(manifest(target), null, 2) + "\n");
   await build({

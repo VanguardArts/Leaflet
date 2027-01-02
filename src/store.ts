@@ -27,6 +27,8 @@ import { parseJson, reassignIds, serializeJson } from "./formats";
 import { parseNetscape } from "./parser";
 import type { UpdateMode } from "./updater";
 import { tr, trn } from "./i18n";
+import type { LinkRules } from "./link-check";
+import type { ReaderLook } from "./reader-look";
 
 export type Layout = "list" | "cards" | "headlines" | "moodboard";
 export type DropPosition = "before" | "inside" | "after";
@@ -58,6 +60,12 @@ export interface Settings {
   backupFolder: string;
   /** Language of the interface, or "" for the one of the system. */
   language: string;
+  /** How the reader shows pages and books; missing values are the usual ones. */
+  reader: Partial<ReaderLook>;
+  /** Which links count as broken. */
+  linkRules: LinkRules;
+  /** Check links again by itself after this many days (0 = never). */
+  linkDays: number;
 }
 
 const SETTINGS_KEY = "leaflet.settings";
@@ -79,6 +87,9 @@ const DEFAULT_SETTINGS: Settings = {
   syncFolderName: "",
   backupFolder: "",
   language: "",
+  reader: {},
+  linkRules: "normal",
+  linkDays: 0,
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -90,14 +101,23 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+/** What a view can leave out of each bookmark. */
+export const DETAILS = ["cover", "icon", "desc", "tags", "domain", "path", "date"] as const;
+export type Detail = (typeof DETAILS)[number];
+
 export interface ViewLook {
   layout?: Layout;
   sort?: SortMode;
+  hidden?: Detail[];
+  /** Less space around each bookmark. */
+  compact?: boolean;
 }
 
 interface UiPrefs {
   layout: Layout;
   sort: SortMode;
+  hidden: Detail[];
+  compact: boolean;
   includeNested: boolean;
   /** Widths the user chose by dragging, in pixels. */
   panels: { sidebar?: number; inspector?: number };
@@ -111,6 +131,8 @@ interface UiPrefs {
 const uiPrefs = readJson<UiPrefs>(UI_KEY, {
   layout: "list",
   sort: "manual",
+  hidden: [],
+  compact: false,
   includeNested: false,
   panels: {},
   perView: {},
@@ -126,6 +148,8 @@ export const state = {
   terms: [] as Term[],
   sort: uiPrefs.sort,
   layout: uiPrefs.layout,
+  hidden: uiPrefs.hidden,
+  compact: uiPrefs.compact,
   includeNested: uiPrefs.includeNested,
   inspectorOpen: uiPrefs.inspectorOpen,
   panels: uiPrefs.panels,
@@ -167,8 +191,8 @@ export function notify(): void {
   });
 }
 
-/** Layout and order of every view that has none of its own. */
-const usual: Required<ViewLook> = { layout: uiPrefs.layout, sort: uiPrefs.sort };
+/** Layout, order and details of every view that has none of its own. */
+const usual: Required<ViewLook> = { layout: uiPrefs.layout, sort: uiPrefs.sort, hidden: uiPrefs.hidden, compact: uiPrefs.compact };
 const perView = uiPrefs.perView;
 const ownLook = (v: View): boolean => v.kind === "collection" || v.kind === "tag" || v.kind === "search";
 

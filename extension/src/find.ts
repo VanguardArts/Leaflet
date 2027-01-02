@@ -2,6 +2,7 @@
 
 import type { Saved } from "./api";
 import { $, ask, el } from "./common";
+import { t } from "./i18n";
 
 const host = (url: string) => {
   try {
@@ -16,7 +17,7 @@ const card = (b: Saved) =>
     "a",
     { className: "result", href: /^https?:/i.test(b.url) ? b.url : "", target: "_blank", rel: "noopener", title: b.url },
     el("strong", { textContent: (b.favorite ? "★ " : "") + b.title }),
-    el("span", { className: "muted", textContent: [host(b.url), ...b.tags.slice(0, 5).map((t) => `#${t}`)].filter(Boolean).join("  ") }),
+    el("span", { className: "muted", textContent: [host(b.url), ...b.tags.slice(0, 5).map((x) => `#${x}`)].filter(Boolean).join("  ") }),
   );
 
 export function initFind(): void {
@@ -27,7 +28,7 @@ export function initFind(): void {
     let shown: (Node | string)[];
     try {
       const found = (await ask<Saved[]>("find", { query: input.value.trim() })).filter((b) => /^https?:/i.test(b.url));
-      shown = found.length ? found.map(card) : [el("p", { className: "muted", textContent: input.value.trim() ? "Nothing found" : "No bookmarks yet" })];
+      shown = found.length ? found.map(card) : [el("p", { className: "muted", textContent: input.value.trim() ? t("Nothing found") : t("No bookmarks yet") })];
     } catch (e) {
       shown = [el("p", { className: "error", textContent: (e as Error).message })];
     }

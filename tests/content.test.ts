@@ -155,7 +155,10 @@ describe("extension requests", () => {
     const tabs = (n: number) => ({ collection: "Tabs", items: [{ url: "https://same.test" }, { url: `https://${n}.test` }, { url: "about:blank" }] });
     expect(await handleCall("saveMany", tabs(1))).toEqual({ saved: 2 });
     expect(await handleCall("saveMany", tabs(2))).toEqual({ saved: 1 });
-    expect(state.lib.forest.map((n) => [n.title, n.children.length])).toEqual([["Tabs", 3]]);
+    const tagged = { collection: "Tagged", tags: ["2026-01-31"], items: [{ url: "https://tagged.test/", title: "T" }] };
+    expect(await handleCall("saveMany", tagged)).toEqual({ saved: 1 });
+    expect(state.lib.forest.at(-1)!.children[0].tags).toEqual(["2026-01-31"]);
+    expect(state.lib.forest.map((n) => [n.title, n.children.length])).toEqual([["Tabs", 3], ["Tagged", 1]]);
   });
 });
 

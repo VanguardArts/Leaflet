@@ -3,6 +3,7 @@
 
 import { call, change, flushQueue, load, NotConnected, Offline, pair, store, type Info, type Saved } from "./api";
 import { firefox, openPanel } from "./common";
+import { t } from "./i18n";
 
 type Tab = chrome.tabs.Tab;
 const isWeb = (url?: string): url is string => /^https?:/i.test(url ?? "");
@@ -172,10 +173,10 @@ async function quietly(tab: Tab | undefined, job: Promise<unknown>): Promise<voi
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: "panel", title: "Open the side panel", contexts: ["action"] });
-    chrome.contextMenus.create({ id: "page", title: "Save page to Leaflet", contexts: ["page"] });
-    chrome.contextMenus.create({ id: "link", title: "Save link to Leaflet", contexts: ["link"] });
-    chrome.contextMenus.create({ id: "selection", title: "Highlight in Leaflet", contexts: ["selection"] });
+    chrome.contextMenus.create({ id: "panel", title: t("Open the side panel"), contexts: ["action"] });
+    chrome.contextMenus.create({ id: "page", title: t("Save page to Leaflet"), contexts: ["page"] });
+    chrome.contextMenus.create({ id: "link", title: t("Save link to Leaflet"), contexts: ["link"] });
+    chrome.contextMenus.create({ id: "selection", title: t("Highlight in Leaflet"), contexts: ["selection"] });
   });
   if (reason === "install") void chrome.runtime.openOptionsPage();
 });
@@ -208,16 +209,16 @@ chrome.commands.onCommand.addListener((command, tab) => {
     return;
   }
   const run = async () => {
-    const t = tab ?? (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
-    if (t && command === "save-page") await quietly(t, saveTab(t, { quick: true }));
-    if (t && command === "highlight") await quietly(t, highlight(t));
+    const at = tab ?? (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    if (at && command === "save-page") await quietly(at, saveTab(at, { quick: true }));
+    if (at && command === "highlight") await quietly(at, highlight(at));
   };
   void run();
 });
 
 const xml = (s: string) => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-chrome.omnibox.setDefaultSuggestion({ description: "Search your Leaflet bookmarks" });
+chrome.omnibox.setDefaultSuggestion({ description: t("Search your Leaflet bookmarks") });
 chrome.omnibox.onInputChanged.addListener((query, suggest) => {
   const run = async () => {
     const { results } = await call<{ results: Saved[] }>("search", { query, limit: 8 });
@@ -288,10 +289,7 @@ const requests: Record<string, (m: any) => Promise<unknown>> = {
     await drawHighlights(tab.id, null);
     return out;
   },
-  async saveTabs({ collection }) {
-    const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((t) => isWeb(t.url));
-    return change("saveMany", { collection, items: tabs.map((t) => ({ url: t.url, title: t.title })) });
-  },
+  saveTabs: ({ collection, tags, items }) => change("saveMany", { collection, tags, items }),
   /** Bookmarks for the side panel: the newest ones, or what matches. */
   async find({ query }) {
     const { results } = await call<{ results: Saved[] }>(query ? "search" : "list", { ...(query ? { query } : {}), limit: 60 });

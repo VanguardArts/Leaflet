@@ -37,6 +37,8 @@ pub struct Picked {
 pub struct Shared {
     text: Option<String>,
     title: Option<String>,
+    #[serde(default)]
+    files: Vec<String>,
 }
 
 #[derive(Deserialize)]

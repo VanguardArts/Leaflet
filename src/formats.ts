@@ -15,7 +15,7 @@ import { serializeSharePage, type ShareOptions } from "./share-page";
 import { safeUrl } from "./urls";
 import { tr } from "./i18n";
 
-export type ExportFormat = "rss" | "html" | "page" | "json" | "csv" | "md" | "highlights" | "txt";
+export type ExportFormat = "rss" | "html" | "page" | "json" | "csv" | "md" | "highlights" | "highlights-csv" | "txt";
 
 export const EXPORT_FORMATS: { id: ExportFormat; label: string; ext: string; mime: string }[] = [
   { id: "html", label: tr("Netscape HTML (browsers, Raindrop, …)"), ext: "html", mime: "text/html" },
@@ -25,6 +25,7 @@ export const EXPORT_FORMATS: { id: ExportFormat; label: string; ext: string; mim
   { id: "csv", label: tr("CSV spreadsheet"), ext: "csv", mime: "text/csv" },
   { id: "md", label: tr("Markdown"), ext: "md", mime: "text/markdown" },
   { id: "highlights", label: tr("Highlights and notes (Markdown)"), ext: "md", mime: "text/markdown" },
+  { id: "highlights-csv", label: tr("Highlights (CSV spreadsheet)"), ext: "csv", mime: "text/csv" },
   { id: "txt", label: tr("Links only (text)"), ext: "txt", mime: "text/plain" },
 ];
 
@@ -286,6 +287,32 @@ export function serializeHighlights(forest: Node[]): string {
   return out.join("\n");
 }
 
+/** One row for each highlight. */
+export function serializeHighlightsCsv(forest: Node[]): string {
+  const rows = [["title", "url", "highlight", "note", "color", "page", "created"]];
+  for (const { node } of allBookmarks(forest)) {
+    for (const x of node.highlights ?? []) rows.push([node.title, node.url, x.text, x.note ?? "", x.color, x.page ? String(x.page) : "", new Date(x.created * 1000).toISOString()]);
+  }
+  return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
+/** Stored files with the place each should get in an archive: collections become folders. */
+export function filesIn(nodes: Node[]): { file: string; name: string }[] {
+  const clean = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "").slice(0, 80) || "_";
+  const taken = new Set<string>();
+  const out: { file: string; name: string }[] = [];
+  walk(nodes, (n, path) => {
+    if (!n.file) return;
+    const [, stem, ext] = /^(.*?)(\.[a-z0-9]{1,8})?$/is.exec(n.file)!;
+    const base = [...path.map((p) => clean(p.title)), clean(stem)].join("/");
+    let name = base + (ext ?? "");
+    for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} (${i})${ext ?? ""}`;
+    taken.add(name.toLowerCase());
+    out.push({ file: n.file, name });
+  });
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Plain text
 // ---------------------------------------------------------------------------
@@ -360,6 +387,8 @@ export function exportAs(format: ExportFormat, lib: Library, page: ShareOptions 
       return serializeMarkdown(lib.forest);
     case "highlights":
       return serializeHighlights(lib.forest);
+    case "highlights-csv":
+      return serializeHighlightsCsv(lib.forest);
     case "txt":
       return allBookmarks(lib.forest).map((i) => `${i.node.url}\n`).join("");
   }

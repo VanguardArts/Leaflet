@@ -13,7 +13,7 @@
 //   created:2024-05        added in that year, month or day; also >, < before it
 //   updated:>2024-05-01    last changed, in the same way
 //   title:word             only in the title; also note:, link:, excerpt:,
-//                          highlight:
+//                          highlight: and info: (title or description)
 //   match:or               any of the words and filters is enough
 //   -word  -#tag  -site:x  negate any term
 //
@@ -26,7 +26,7 @@
 import type { ContentKind, Node } from "./model";
 import { detectKind, domainOf } from "./urls";
 
-export type TermField = "text" | "tag" | "site" | "type" | "is" | "in" | "after" | "before" | "created" | "updated" | "title" | "note" | "link" | "excerpt" | "highlight" | "match";
+export type TermField = "text" | "tag" | "site" | "type" | "is" | "in" | "after" | "before" | "created" | "updated" | "title" | "info" | "note" | "link" | "excerpt" | "highlight" | "match";
 
 export interface Term {
   field: TermField;
@@ -39,7 +39,7 @@ export interface Term {
   literal?: string;
 }
 
-const FIELDS = new Set(["tag", "site", "type", "is", "in", "after", "before", "created", "updated", "title", "note", "link", "excerpt", "highlight", "match"]);
+const FIELDS = new Set(["tag", "site", "type", "is", "in", "after", "before", "created", "updated", "title", "info", "note", "link", "excerpt", "highlight", "match"]);
 
 /** Raindrop's names for things Leaflet calls differently. */
 const SAME: Record<string, string> = {
@@ -151,6 +151,8 @@ function testTerm(node: Node, term: Term, ctx: MatchContext): boolean {
       return true;
     case "title":
       return has(node.title);
+    case "info":
+      return has(node.title) || has(node.excerpt);
     case "note":
       return has(node.note);
     case "link":

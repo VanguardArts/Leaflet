@@ -2,6 +2,10 @@ import type { Info, Saved } from "./api";
 import { HIGHLIGHT_COLORS } from "../../src/model";
 import { $, ask, el, openPanel, SITES } from "./common";
 import { initFind } from "./find";
+import { t, translatePage } from "./i18n";
+import { initTabs } from "./tabs";
+
+translatePage();
 
 interface Opened {
   connected: boolean;
@@ -39,21 +43,21 @@ async function run(job: () => Promise<void>): Promise<void> {
   }
 }
 
-const tagsNow = () => $<HTMLInputElement>("tags").value.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean);
+const tagsNow = () => $<HTMLInputElement>("tags").value.split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean);
 
 function drawSuggestions(): void {
   const input = $<HTMLInputElement>("tags");
   const typed = input.value.split(",").pop()!.trim().replace(/^#/, "").toLowerCase();
   const used = new Set(tagsNow().slice(0, typed ? -1 : undefined));
-  const list = typed ? data.info.tags.filter((t) => t.toLowerCase().includes(typed) && t !== typed) : data.suggest.tags;
+  const list = typed ? data.info.tags.filter((x) => x.toLowerCase().includes(typed) && x !== typed) : data.suggest.tags;
   $("tag-hints").replaceChildren(
-    ...list.filter((t) => !used.has(t)).slice(0, 6).map((t) =>
+    ...list.filter((x) => !used.has(x)).slice(0, 6).map((x) =>
       el("button", {
         type: "button",
         className: "chip",
-        textContent: `#${t}`,
+        textContent: `#${x}`,
         onclick: () => {
-          input.value = [...used, t].join(", ") + ", ";
+          input.value = [...used, x].join(", ") + ", ";
           input.focus();
           drawSuggestions();
         },
@@ -64,7 +68,7 @@ function drawSuggestions(): void {
 
 // ---- Collection picker: type to filter, arrows and Enter to choose ----
 
-const folderLabel = (id: string | null) => data.info.collections.find((c) => c.id === id)?.label ?? "Unsorted";
+const folderLabel = (id: string | null) => data.info.collections.find((c) => c.id === id)?.label ?? t("Unsorted");
 
 function initFolders(): void {
   const input = $<HTMLInputElement>("folder");
@@ -87,13 +91,13 @@ function initFolders(): void {
         el("div", { className: i === at ? "option on" : "option", id: `opt-${i}`, role: "option", textContent: c.label, title: c.label, onmousedown: (e: Event) => (e.preventDefault(), pick(c.id)) }),
       ),
     );
-    if (!shown.length) box.append(el("div", { className: "option none", textContent: "No collection with that name" }));
+    if (!shown.length) box.append(el("div", { className: "option none", textContent: t("No collection with that name") }));
     input.setAttribute("aria-activedescendant", shown.length ? `opt-${at}` : "");
     box.querySelector(".on")?.scrollIntoView({ block: "nearest" });
   };
   const filter = (q: string) => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    shown = [{ id: null, label: "Unsorted" }, ...data.info.collections].filter((c) => words.every((w) => c.label.toLowerCase().includes(w))).slice(0, 100);
+    shown = [{ id: null, label: t("Unsorted") }, ...data.info.collections].filter((c) => words.every((w) => c.label.toLowerCase().includes(w))).slice(0, 100);
     at = 0;
     box.hidden = false;
     input.setAttribute("aria-expanded", "true");
@@ -134,8 +138,8 @@ function drawHighlights(): void {
         el(
           "div",
           { className: "hl-tools" },
-          ...HIGHLIGHT_COLORS.map((c) => el("button", { type: "button", className: `dot ${c}${c === x.color ? " on" : ""}`, title: c, ariaLabel: `Color ${c}`, onclick: () => void edit("updateHighlight", { color: c }) })),
-          el("button", { type: "button", className: "link", textContent: "Delete", onclick: () => void edit("removeHighlight", {}) }),
+          ...HIGHLIGHT_COLORS.map((c) => el("button", { type: "button", className: `dot ${c}${c === x.color ? " on" : ""}`, title: t(c), ariaLabel: t(c), onclick: () => void edit("updateHighlight", { color: c }) })),
+          el("button", { type: "button", className: "link", textContent: t("Delete"), onclick: () => void edit("removeHighlight", {}) }),
         ),
       );
     }),
@@ -149,15 +153,30 @@ function fill(): void {
   $<HTMLInputElement>("tags").value = saved?.tags.join(", ") ?? "";
   $<HTMLTextAreaElement>("note").value = saved?.note ?? "";
   $<HTMLInputElement>("favorite").checked = !!saved?.favorite;
-  $("heading").textContent = saved ? "Saved in Leaflet" : "Save to Leaflet";
-  $("save").textContent = saved ? "Update" : "Save";
+  $<HTMLInputElement>("remind").value = forInput(saved?.remindAt);
+  $("heading").textContent = saved ? t("Saved in Leaflet") : t("Save to Leaflet");
+  $("save").textContent = saved ? t("Update") : t("Save");
   $("remove").hidden = !saved;
   $("highlight").hidden = !data.page.selection?.trim();
-  if (data.page.transcript) $("transcript").textContent = "The transcript on this page is saved too.";
-  else if (/^https:\/\/(www\.)?youtube\.com\/watch/.test(tab.url ?? "")) $("transcript").textContent = "To search what is said in this video, open Show transcript in its description before you save.";
-  if (!data.online) message("Leaflet is closed. What you save here waits until you open it.");
+  if (data.page.transcript) $("transcript").textContent = t("The transcript on this page is saved too.");
+  else if (/^https:\/\/(www\.)?youtube\.com\/watch/.test(tab.url ?? "")) $("transcript").textContent = t("To search what is said in this video, open Show transcript in its description before you save.");
+  if (!data.online) message(t("Leaflet is closed. What you save here waits until you open it."));
   drawSuggestions();
   drawHighlights();
+}
+
+/** A time as the date field wants it: local, to the minute. */
+function forInput(seconds?: number | null): string {
+  if (!seconds) return "";
+  const d = new Date(seconds * 1000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/** Only sent when it was changed, so that seconds and older apps are left alone. */
+function reminder(): { remindAt?: number } {
+  const { value } = $<HTMLInputElement>("remind");
+  if (value === forInput(saved?.remindAt)) return {};
+  return { remindAt: value ? Math.floor(new Date(value).getTime() / 1000) : 0 };
 }
 
 async function save(): Promise<void> {
@@ -172,11 +191,12 @@ async function save(): Promise<void> {
         tags: tagsNow(),
         note: $<HTMLTextAreaElement>("note").value,
         favorite: $<HTMLInputElement>("favorite").checked,
+        ...reminder(),
         // When Leaflet is closed we cannot know where an older copy lives.
         ...(data.online || folderTouched ? { folderId } : {}),
       },
     });
-    message(out.queued ? "Saved. It moves to Leaflet when you open the app." : "Saved");
+    message(out.queued ? t("Saved. It moves to Leaflet when you open the app.") : t("Saved"));
     finish(out.queued ? 1600 : 700);
   } finally {
     button.disabled = false;
@@ -190,7 +210,7 @@ function followTab(): void {
   const check = async () => {
     const [now] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!now || (now.id === tab.id && now.url === tab.url)) return;
-    if (changed) message("This form is still for the page you were on before.");
+    if (changed) message(t("This form is still for the page you were on before."));
     else location.reload();
   };
   chrome.tabs.onActivated.addListener(() => void check());
@@ -214,18 +234,13 @@ void run(async () => {
   }
   $("more").hidden = false;
   if (panel) initFind();
-  $("all-tabs").onclick = () =>
-    void run(async () => {
-      if (!(await chrome.permissions.request({ permissions: ["tabs"] }))) return;
-      const out = await ask("saveTabs", { collection: `Tabs from ${new Date().toLocaleDateString()}` });
-      message(out.queued ? "Tabs saved. They move to Leaflet when you open the app." : out.result.saved ? `Saved ${out.result.saved} tabs` : "Every open tab is already saved");
-    });
+  initTabs(run, message);
   if (panel && !(await chrome.permissions.contains(SITES))) {
     $("access").hidden = false;
     $("access-button").onclick = () => void chrome.permissions.request(SITES).then((ok) => ok && location.reload());
     return;
   }
-  if (!/^https?:/i.test(tab.url ?? "")) return message("This page belongs to the browser and can't be saved.");
+  if (!/^https?:/i.test(tab.url ?? "")) return message(t("This page belongs to the browser and can't be saved."));
   $("form").hidden = false;
   fill();
   initFolders();
@@ -237,7 +252,7 @@ void run(async () => {
   $("remove").onclick = () =>
     void run(async () => {
       await ask("remove", { tab, id: saved!.id });
-      message("Moved to the trash in Leaflet");
+      message(t("Moved to the trash in Leaflet"));
       finish(900);
     });
   $("highlight").onclick = () =>
@@ -247,7 +262,7 @@ void run(async () => {
         data.bookmark = out.result.bookmark;
         fill();
       }
-      message(out.queued ? "Highlight saved. It moves to Leaflet when you open the app." : "Highlight saved");
+      message(out.queued ? t("Highlight saved. It moves to Leaflet when you open the app.") : t("Highlight saved"));
     });
   if (!panel) $<HTMLInputElement>("title").focus();
 });

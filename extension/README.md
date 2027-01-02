@@ -53,10 +53,12 @@ Both show the same six-digit code. Allow the connection in Leaflet if they match
 | Search your bookmarks | Type `leaf` and a space in the address bar |
 | Keep Leaflet open beside the page | Side panel: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, or right-click the toolbar button |
 | Keep what is said in a video | Open its transcript on YouTube before you save |
-| Save all tabs | Toolbar button → **Save all tabs in this window** |
+| Save open tabs | Toolbar button → **Save open tabs**, then choose which (0.9.2 and earlier save them all) |
+| Set a reminder | Toolbar button → **Remind me** (next release) |
 | Import this browser's bookmarks | Extension settings |
 
-You can change the shortcuts in your browser's extension settings.
+The extension follows the language of your browser: English, German, Spanish or French
+(next release). You can change the shortcuts in your browser's extension settings.
 
 ## Privacy
 

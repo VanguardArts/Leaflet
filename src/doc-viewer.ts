@@ -10,6 +10,7 @@ import type { Node } from "./model";
 import { getNode, touchVisit, isInTrash } from "./store";
 import { h, openModal, showToast, toast, type ModalHandle } from "./ui";
 import { isWebUrl } from "./urls";
+import { readerLook } from "./reader-look";
 import { tr } from "./i18n";
 
 export const canView = (node: Pick<Node, "file"> | null | undefined): boolean => /\.(pdf|epub)$/i.test(node?.file ?? "");
@@ -41,6 +42,8 @@ interface View {
   pages: number;
   goTo: (page: number) => void;
   zoom?: (factor: number) => void;
+  /** Its text can have another font, size and color. */
+  text?: boolean;
   /** Titles to jump to, with their page. */
   contents: { title: string; page: number }[];
   close: () => void;
@@ -102,6 +105,7 @@ export async function openDocument(id: string, highlightId?: string): Promise<vo
   m.footer.append(
     contents,
     h("span.doc-pages", {}, button("‹", tr("Previous page"), () => step(-1)), where, h("span.muted", { textContent: tr("of {0}", v.pages) }), button("›", tr("Next page"), () => step(1))),
+    ...(v.text ? [readerLook(m)] : []),
     ...(v.zoom ? [h("span.doc-zoom", {}, button("−", tr("Smaller"), () => v.zoom!(1 / 1.2)), button("+", tr("Larger"), () => v.zoom!(1.2)))] : []),
     h("button.btn.secondary", { type: "button", textContent: tr("Other app"), title: tr("Open the file in another app"), onclick: () => void openStoredFile(node.file!) }),
     ...(isWebUrl(node.url) ? [h("button.btn.secondary", { type: "button", textContent: tr("Open original"), onclick: () => void openLink(node.url) })] : []),
@@ -148,7 +152,7 @@ function epubView(m: ModalHandle, id: string, bytes: Uint8Array, start: number, 
   });
   highlightBar(m.root, body, id, (sel) => [{ text: sel.toString(), page }], () => drawHighlights(body, id, page));
   goTo(start);
-  return { pages: chapters.length, goTo, contents: chapters.map((c, i) => ({ title: c.title, page: i + 1 })), close: () => {} };
+  return { pages: chapters.length, goTo, contents: chapters.map((c, i) => ({ title: c.title, page: i + 1 })), text: true, close: () => {} };
 }
 
 // ---------------------------------------------------------------------------

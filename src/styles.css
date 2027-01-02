@@ -1832,6 +1832,48 @@ mark {
   font-size: 11px;
   color: var(--text-faint);
 }
+/* What a view leaves out, and compact spacing */
+.no-cover .cover,
+.no-icon .item-icon,
+.no-desc .item-desc,
+.no-tags .item-tags,
+.no-domain .item-domain,
+.no-path .item-path,
+.no-date .item-date {
+  display: none;
+}
+.compact.layout-list .item {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+.compact.layout-list .check {
+  top: 7px;
+}
+.compact.layout-list .item-main {
+  gap: 1px;
+}
+.compact .item-desc {
+  -webkit-line-clamp: 1;
+}
+.compact.layout-headlines .item {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.compact.layout-cards {
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.compact.layout-moodboard {
+  column-width: 170px;
+  column-gap: 8px;
+}
+.compact.layout-moodboard .item {
+  margin-bottom: 8px;
+}
+.compact .card-body {
+  padding: 7px 9px 8px;
+  gap: 3px;
+}
 .load-more {
   text-align: center;
   padding: 18px;
@@ -2261,6 +2303,13 @@ label.check {
   flex-direction: column;
   gap: 8px;
 }
+.radio-list[hidden] {
+  display: none;
+}
+.radio-list + .below-list,
+.below-list + .radio-list {
+  margin-top: 8px;
+}
 .add-preview {
   display: flex;
   gap: 12px;
@@ -2404,6 +2453,9 @@ label.check {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
+}
+.field.inline + .field.inline {
+  margin-top: 8px;
 }
 .field.inline select {
   width: auto;
@@ -2774,6 +2826,90 @@ mark.hl-purple { background: color-mix(in srgb, var(--hl-purple) 42%, transparen
   border-left: 3px solid var(--border);
   color: var(--text-dim);
 }
+.reader-modal .reader-body {
+  font-size: calc(17px * var(--reader-scale, 1));
+}
+.reader-modal[data-font="serif"] .reader-body,
+.reader-modal[data-font="serif"] .reader-head {
+  font-family: Charter, "Bitstream Charter", Georgia, Cambria, "Noto Serif", serif;
+}
+.reader-modal[data-font="mono"] .reader-body {
+  font-family: var(--font-mono);
+}
+.reader-modal[data-width="narrow"] .reader-head,
+.reader-modal[data-width="narrow"] .reader-body {
+  max-width: 540px;
+  margin-inline: auto;
+}
+.modal.reader-modal[data-width="wide"]:not(:has(.pdf-pages)) {
+  width: min(1180px, calc(100vw - 48px));
+}
+.reader-modal:not(:has(.pdf-pages)):is([data-page="white"], [data-page="sepia"], [data-page="black"]) .modal-body {
+  background: var(--bg-elev);
+  color: var(--text);
+}
+.reader-modal:not(:has(.pdf-pages))[data-page="white"] .modal-body {
+  --bg-elev: #ffffff; --bg: #f2f3f4; --text: #1d2023; --text-dim: #5b6065; --border: #d5d8db; --link: #15663a;
+}
+.reader-modal:not(:has(.pdf-pages))[data-page="sepia"] .modal-body {
+  --bg-elev: #f6ecd9; --bg: #ebdfc6; --text: #43341f; --text-dim: #6e5c42; --border: #d6c5a4; --link: #8a4b12;
+}
+.reader-modal:not(:has(.pdf-pages))[data-page="black"] .modal-body {
+  --bg-elev: #000000; --bg: #141414; --text: #d6d8da; --text-dim: #969b9f; --border: #303336; --link: #9ecbff;
+}
+.look-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---- Formatted notes ---- */
+.note-view {
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: text;
+  user-select: text;
+}
+.note-view[hidden],
+.note-view + textarea[hidden] {
+  display: none;
+}
+.note-view:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.note-view > * {
+  margin: 0 0 8px;
+}
+.note-view > :last-child {
+  margin-bottom: 0;
+}
+.note-view :is(h3, h4, h5, h6) {
+  font-size: 14px;
+}
+.note-view :is(ul, ol) {
+  padding-left: 20px;
+}
+.note-view blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+  color: var(--text-dim);
+}
+.note-view pre {
+  overflow-x: auto;
+}
+.note-view code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.note-view a {
+  color: var(--link);
+  cursor: pointer;
+}
+
 /* ---- PDF and EPUB viewer ---- */
 .doc-modal .modal-footer {
   flex-wrap: wrap;
