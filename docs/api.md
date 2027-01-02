@@ -49,7 +49,7 @@ header.
 | `add_highlight`, `update_highlight`, `remove_highlight` * | Manage highlights | no |
 | `trash_bookmark` | Move a bookmark to the trash | no |
 
-\* From the next release, as are reminders.
+\* Since 0.10.0, as are reminders.
 
 Every change can be undone in Leaflet with <kbd>Ctrl</kbd>+<kbd>Z</kbd>.
 
@@ -87,7 +87,7 @@ curl http://127.0.0.1:47615/v1/call \
 | `removeHighlight` | `id`, `highlightId` | no |
 | `remove` | `id` (moves it to the trash) | no |
 
-`query` takes the same filters as the search box. Times are in seconds since 1970. From the next release, `remindAt` also
+`query` takes the same filters as the search box. Times are in seconds since 1970. Since 0.10.0, `remindAt` also
 takes a local time such as `2026-01-31T09:00`. Methods marked * need it too.
 Text comes in parts of 50,000 characters; use `offset` and `textLength` to get the
 rest.

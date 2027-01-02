@@ -6,6 +6,8 @@ All notable changes to Leaflet are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-02
+
 ### Added
 - **Choose what each view shows**: cover, icon, description, tags, website,
   collection and date, with comfortable or compact spacing. Each collection

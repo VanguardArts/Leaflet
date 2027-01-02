@@ -33,7 +33,7 @@ It is not on Google Play. For other processors, you can
 In any app, open the **Share** menu and choose **Save to Leaflet**. Leaflet opens,
 saves the link and looks up its title and picture. You can also press **＋**.
 
-From the next release you can share **images, PDFs and other files** the same way, one
+Since 0.10.0 you can share **images, PDFs and other files** the same way, one
 or several at a time. Leaflet keeps its own copy.
 
 ## Finding your way

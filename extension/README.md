@@ -32,9 +32,9 @@ the browser. The data goes to Leaflet on your computer and nowhere else.
 
 New versions install by themselves, unless you turned off add-on updates.
 
-Leaflet 0.9.2 comes with version 0.8.0 of the extension for Firefox. The side panel,
-saving with one click and video transcripts follow when Mozilla has reviewed the
-next version. Chrome and the others have them now.
+Leaflet 0.10.0 comes with version 0.8.0 of the extension for Firefox. The side panel,
+saving with one click, video transcripts, choosing tabs, reminders and other languages
+follow when Mozilla has reviewed the next version. Chrome and the others have them now.
 
 ## Connect
 
@@ -53,12 +53,12 @@ Both show the same six-digit code. Allow the connection in Leaflet if they match
 | Search your bookmarks | Type `leaf` and a space in the address bar |
 | Keep Leaflet open beside the page | Side panel: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, or right-click the toolbar button |
 | Keep what is said in a video | Open its transcript on YouTube before you save |
-| Save open tabs | Toolbar button → **Save open tabs**, then choose which (0.9.2 and earlier save them all) |
-| Set a reminder | Toolbar button → **Remind me** (next release) |
+| Save open tabs | Toolbar button → **Save open tabs**, then choose which (before 0.10.0, it saves them all) |
+| Set a reminder | Toolbar button → **Remind me** (since 0.10.0) |
 | Import this browser's bookmarks | Extension settings |
 
 The extension follows the language of your browser: English, German, Spanish or French
-(next release). You can change the shortcuts in your browser's extension settings.
+(since 0.10.0). You can change the shortcuts in your browser's extension settings.
 
 ## Privacy
 

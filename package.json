@@ -1,7 +1,7 @@
 {
   "name": "leaflet",
   "private": true,
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "Leaflet — Your little corner of the internet. A free and open-source bookmark manager by Vanguard Arts SRL.",
   "type": "module",
   "license": "GPL-3.0-or-later",

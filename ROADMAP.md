@@ -6,9 +6,6 @@ replaces Raindrop for you.
 
 ## Compared with Raindrop.io (January 2027)
 
-This includes what is finished for the next release. The
-[changelog](CHANGELOG.md) lists it under "Unreleased".
-
 ✅ has it · 🟡 partly · ❌ missing.
 
 | Raindrop feature | Leaflet |
